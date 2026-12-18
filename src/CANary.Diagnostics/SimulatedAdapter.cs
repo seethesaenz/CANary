@@ -15,19 +15,7 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
         commands.Add(command);
         int tick = counts.GetValueOrDefault(command);
         counts[command] = tick + 1;
-        if (tick > 0)
-        {
-            if (scenario == Scenario.Dropout && command == "010C" && tick % 40 is >= 20 and <= 22)
-                return "NO DATA";
-            int rpm = (int)(1480 + 470 * Math.Sin(tick / 12.0) + 100 * Math.Sin(tick / 3.0));
-            switch (command)
-            {
-                case "010C": return $"7E8 04 41 0C {rpm * 4:X4}";
-                case "010D": return $"7E8 03 41 0D {(int)(45 + 17 * Math.Sin(tick / 12.0)):X2}";
-                case "0104": return $"7E8 03 41 04 {(int)(85 + 35 * Math.Sin(tick / 6.0)):X2}";
-                case "0105": return $"7E8 03 41 05 {130 + (tick / 4 % 4):X2}";
-            }
-        }
+        int rpm = (int)(1480 + 470 * Math.Sin(tick / 12.0) + 100 * Math.Sin(tick / 3.0));
         if (scenario == Scenario.Slow && command == "0100")
         {
             token.WaitHandle.WaitOne(2500);
@@ -46,10 +34,11 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
             "0100" => "SEARCHING...\r7E8 06 41 00 98 18 00 01\r7E9 06 41 00 00 00 00 00\r",
             "0101" when scenario == Scenario.Misfire => "7E8 06 41 01 81 07 65 01",
             "0101" => "7E8 06 41 01 00 07 65 00",
-            "0104" => "7E8 03 41 04 35",
-            "0105" => "7E8 03 41 05 82",
-            "010C" => "7E8 04 41 0C 0B B8",
-            "010D" => "7E8 03 41 0D 00",
+            "0104" => tick == 0 ? "7E8 03 41 04 35" : $"7E8 03 41 04 {(int)(85 + 35 * Math.Sin(tick / 6.0)):X2}",
+            "0105" => $"7E8 03 41 05 {130 + tick / 4 % 4:X2}",
+            "010C" when scenario == Scenario.Dropout && tick % 40 is >= 20 and <= 22 => "NO DATA",
+            "010C" => tick == 0 ? "7E8 04 41 0C 0B B8" : $"7E8 04 41 0C {rpm * 4:X4}",
+            "010D" => tick == 0 ? "7E8 03 41 0D 00" : $"7E8 03 41 0D {(int)(45 + 17 * Math.Sin(tick / 12.0)):X2}",
             "0120" => "7E8 06 41 20 00 02 00 00",
             "012F" => "7E8 03 41 2F 80",
             "020200" when scenario == Scenario.Misfire => "7E8 05 42 02 00 03 02\r7E9 05 42 02 00 00 00",

@@ -11,6 +11,7 @@ public partial class LiveChart : UserControl
     private string unit;
     private DisplayUnit? previous;
     private ScanRow? drawn;
+    private bool following;
 
     public LiveChart(ScanRow sensor, Priority priority, Action pause, Action refresh)
     {
@@ -35,20 +36,21 @@ public partial class LiveChart : UserControl
     {
         var row = History.Latest;
         if (row?.Number != null) unit = row.Unit;
-        var display = DisplayUnit.For(unit, Override.SelectedIndex == 0 ? us : Override.SelectedIndex == 1);
+        var display = DisplayUnit.For(unit, Override.SelectedItem == DefaultUnits ? us : Override.SelectedItem == UsUnits);
         string Format(double n) => display.Convert(n).ToString("0.###");
         string age = History.LastValidMs is long ms ? $"{(now - ms) / 1000.0:0.0} s ago" : "no valid sample";
         Timing.Text = $"{History.Hertz(now):0.0} Hz   ·   {age}";
-        Current.Text = row == null ? "Waiting" : row.State is not (ReadingState.Valid or ReadingState.Undecoded)
-            ? row.Value : History.Stale(now) ? "Stale" : row.Number is double n
-            ? $"{Format(n)} {display.Label}" : row.Value;
+        Current.Text = row == null ? "Waiting" : !row.HasSample
+            ? (History.LastValidMs == null ? row.Value : $"Stale · {row.Value}") : History.Stale(now) ? "Stale" : row.Number is double n
+            ? $"{Format(n)} {display.Label}" : row.State == ReadingState.Undecoded ? $"Raw · {row.Value}" : row.Value;
         Stats.Text = History.Count == 0 ? "" :
             $"Min   {Format(History.Minimum)}      Max   {Format(History.Maximum)}      Mean   {Format(History.Mean)} {display.Label}      Valid   {History.Count}";
 
         if (unit == "" || History.LastValidMs == null) return;
         Graph.Visibility = Visibility.Visible;
         var plot = Graph.Plot;
-        bool rescale = previous != display;
+        bool rescale = previous != display || follow && !following;
+        following = follow;
         if (drawn != row || rescale)
         {
             previous = display;

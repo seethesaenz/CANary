@@ -13,7 +13,7 @@ public sealed class SensorHistory(Priority priority)
     public double Maximum { get; private set; }
 
     public bool Stale(long now) => LastValidMs is long last &&
-        (now - last > 2 * (int)priority || Latest?.State is not (ReadingState.Valid or ReadingState.Undecoded));
+        (now - last > (int)priority * 1.5 || Latest?.HasSample != true);
 
     public double Hertz(long now)
     {
@@ -28,7 +28,7 @@ public sealed class SensorHistory(Priority priority)
             points.Enqueue((LastValidMs!.Value + (int)priority, double.NaN));
 
         Latest = row;
-        if (row.State is not (ReadingState.Valid or ReadingState.Undecoded))
+        if (!row.HasSample)
         {
             points.Enqueue((ms, double.NaN));
             return;

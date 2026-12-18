@@ -5,6 +5,92 @@ namespace CANary.Tests;
 
 public class LiveTests
 {
+    [Fact]
+    public void Profile_round_trips_named_priorities_and_rejects_invalid_input()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            var id = new SensorId("7E8", 12);
+            SensorSetting.Save(path, [new(id, Priority.Low)]);
+            Assert.Contains("Low", File.ReadAllText(path));
+            Assert.Equal(Priority.Low, SensorSetting.Load(path)[id]);
+            Assert.Equal(Priority.High, id.DefaultPriority);
+            File.WriteAllText(path, "[null]");
+            Assert.Throws<System.Text.Json.JsonException>(() => SensorSetting.Load(path));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void Lost_prompt_does_not_starve_healthy_sensors_on_reconnect()
+    {
+        using var sim = new SimulatedAdapter(Scenario.Healthy);
+        var scan = sim.Scan(default);
+        var plan = new Dictionary<SensorId, Priority>
+        {
+            [new("7E8", 12)] = Priority.High,
+            [new("7E8", 5)] = Priority.Low
+        };
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        Adapter Open()
+        {
+            var adapter = new SimulatedAdapter(Scenario.Healthy);
+            adapter.Exchange += (command, _) =>
+            {
+                if (command == "010C") throw new TimeoutException();
+            };
+            return adapter;
+        }
+        ScanRow? healthy = null;
+        Assert.Throws<OperationCanceledException>(() => Adapter.Monitor(Open, scan, plan, row =>
+        {
+            if (row.Number == null) return;
+            healthy = row;
+            cancel.Cancel();
+        }, _ => { }, cancel.Token));
+        Assert.Equal(5, healthy?.Sensor?.Pid);
+    }
+
+    [Fact]
+    public void Saturated_adapter_favors_rpm_without_starving_other_readings()
+    {
+        using var sim = new SimulatedAdapter(Scenario.Healthy);
+        var scan = sim.Scan(default);
+        var plan = scan.Sensors.ToDictionary(r => r.Sensor!, r => r.Sensor!.Pid == 12 ? Priority.High : Priority.Low);
+        var live = sim.StartMonitoring(scan, plan, default);
+        var samples = new List<ScanRow>();
+        for (int ms = 0; ms < 20000; ms += 200) live.Poll(ms, samples.Add, default);
+        Assert.Equal(plan.Count, samples.Select(r => r.Sensor).Distinct().Count());
+        Assert.True(samples.Count(r => r.Sensor!.Pid == 12) > 35);
+    }
+
+    [Fact]
+    public void Fuel_trims_decode_negative_and_positive_percentages()
+    {
+        using var ex = new TrimReplay();
+        var scan = ex.Scan(default);
+        Assert.Equal(new double?[] { -25, 0, 12.5, 25 }, scan.Sensors.Select(r => r.Number));
+        Assert.All(scan.Sensors, r => Assert.Equal("%", r.Unit));
+    }
+
+    private sealed class TrimReplay : Adapter
+    {
+        protected override string Transfer(string frame, int timeoutMs, CancellationToken token) => frame switch
+        {
+            "STDI\r" => "OBDLink EX r1.0.0",
+            "STI\r" => "STN2232 v5.10.3",
+            "ATWS\r" => "ELM327 v1.4b",
+            "0100\r" => "7E8 06 41 00 07 80 00 00",
+            "0106\r" => "7E8 03 41 06 60",
+            "0107\r" => "7E8 03 41 07 80",
+            "0108\r" => "7E8 03 41 08 90",
+            "0109\r" => "7E8 03 41 09 A0",
+            _ => "OK"
+        };
+        public override void Dispose() { }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

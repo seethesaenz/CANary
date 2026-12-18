@@ -9,24 +9,40 @@ public abstract partial class Adapter
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        bool active = false, retrying = false;
+        bool retrying = false;
+        LiveMonitor? live = null;
         while (!deadline.IsCancellationRequested)
         {
             try
             {
                 using var adapter = open();
-                var live = adapter.StartMonitoring(scan, choices, deadline.Token);
+                if (live == null)
+                {
+                    live = adapter.StartMonitoring(scan, choices, deadline.Token);
+                    recovering(false);
+                }
+                else
+                {
+                    adapter.Verify(scan, choices, deadline.Token);
+                    live.Reconnect(adapter, clock.ElapsedMilliseconds);
+                }
                 deadline.Token.ThrowIfCancellationRequested();
-                deadline.CancelAfter(Timeout.Infinite);
-                active = true;
-                retrying = false;
-                recovering(false);
                 long last = clock.ElapsedMilliseconds;
                 while (true)
                 {
                     int delay = live.Poll(clock.ElapsedMilliseconds, row =>
                     {
-                        if (row.State is ReadingState.Valid or ReadingState.Undecoded) last = clock.ElapsedMilliseconds;
+                        if (row.HasSample)
+                        {
+                            last = clock.ElapsedMilliseconds;
+                            if (retrying)
+                            {
+                                deadline.Token.ThrowIfCancellationRequested();
+                                deadline.CancelAfter(Timeout.Infinite);
+                                retrying = false;
+                                recovering(false);
+                            }
+                        }
                         receive(row);
                     }, deadline.Token);
                     if (clock.ElapsedMilliseconds - last > 5000) throw new IOException("No live replies.");
@@ -37,17 +53,16 @@ public abstract partial class Adapter
             catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
             {
                 token.ThrowIfCancellationRequested();
-                if (active)
+                if (live == null) throw;
+                if (!retrying)
                 {
                     foreach (var id in choices.Keys)
                         receive(new(id.Module, "Live", "Gap", e.Message, ReadingState.NoData) { Sensor = id });
                     if (!scan.Vins.Any()) throw new InvalidOperationException("VIN unknown. Check vehicle and scan again.");
                     recovering(true);
                     deadline.CancelAfter(TimeSpan.FromSeconds(30));
-                    active = false;
                     retrying = true;
                 }
-                else if (!retrying) throw;
                 deadline.Token.WaitHandle.WaitOne(1000);
             }
         }
@@ -57,6 +72,12 @@ public abstract partial class Adapter
 
     public LiveMonitor StartMonitoring(ScanResult scan, IReadOnlyDictionary<SensorId, Priority> selection,
         CancellationToken token)
+    {
+        Verify(scan, selection, token);
+        return new LiveMonitor(this, selection);
+    }
+
+    private void Verify(ScanResult scan, IReadOnlyDictionary<SensorId, Priority> selection, CancellationToken token)
     {
         var available = scan.Sensors.Select(r => r.Sensor!).ToHashSet();
         if (selection.Count == 0 || selection.Any(s => !available.Contains(s.Key) || !Enum.IsDefined(s.Value)
@@ -74,7 +95,6 @@ public abstract partial class Adapter
             if (vins.Any(v => !current.Any(c => c.Module == v.Module && c.Value == v.Value)))
                 throw new InvalidOperationException("Vehicle identity changed or could not be verified. Scan again.");
         }
-        return new LiveMonitor(this, selection);
     }
 
     public sealed class LiveMonitor
@@ -88,7 +108,14 @@ public abstract partial class Adapter
             public int Failures;
         }
 
-        private readonly Adapter adapter;
+        private Adapter adapter;
+        private Request? interrupted;
+        internal void Reconnect(Adapter next, long now)
+        {
+            if (interrupted != null && requests.Length > 1) interrupted.Due = now + 5000;
+            adapter = next;
+        }
+
         private readonly Request[] requests;
 
         internal LiveMonitor(Adapter adapter, IReadOnlyDictionary<SensorId, Priority> selection)
@@ -103,8 +130,10 @@ public abstract partial class Adapter
         public int Poll(long elapsedMs, Action<ScanRow> receive, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            var next = requests.MinBy(r => r.Due)!;
-            if (next.Due > elapsedMs) return (int)(next.Due - elapsedMs);
+            // Compare missed intervals, so low rates eventually outrank a busy high-rate sensor.
+            long earliest = requests.Min(r => r.Due);
+            if (earliest > elapsedMs) return (int)(earliest - elapsedMs);
+            var next = requests.MaxBy(r => (elapsedMs - r.Due) / (double)r.Interval)!;
 
             long started = Environment.TickCount64;
             bool received = false;
@@ -113,13 +142,16 @@ public abstract partial class Adapter
                 if (error.Module != "EX")
                     receive(error with { Sensor = new(error.Module, next.Pid) });
             }
+            // Preserve the schedule across a lost prompt. Let other PIDs run first on reconnect.
+            interrupted = next;
             foreach (var (module, data) in adapter.Read($"01{next.Pid:X2}", next.Modules, Failure, token, retry: false))
             {
                 var row = Measurements.Sample(module, next.Pid, data);
-                received |= row.State is ReadingState.Valid or ReadingState.Undecoded;
+                received |= row.HasSample;
                 receive(row);
             }
 
+            interrupted = null;
             next.Failures = received ? 0 : Math.Min(5, next.Failures + 1);
             long duration = Environment.TickCount64 - started;
             next.Due = elapsedMs + Math.Min(5000, Math.Max(duration * 2, next.Interval << next.Failures));

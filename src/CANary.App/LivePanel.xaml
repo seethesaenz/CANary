@@ -6,14 +6,14 @@
     <WrapPanel>
         <StackPanel Orientation="Horizontal" IsEnabled="{Binding Idle}">
             <ComboBox Name="Mode" Width="160" Padding="8" AutomationProperties.Name="Sensor selection" SelectionChanged="ChangeMode">
-                <ComboBoxItem>Overview</ComboBoxItem>
-                <ComboBoxItem>Custom</ComboBoxItem>
+                <ComboBoxItem Name="Overview">Overview</ComboBoxItem>
+                <ComboBoxItem Name="CustomMode">Custom</ComboBoxItem>
                 <ComboBoxItem>Comprehensive</ComboBoxItem>
             </ComboBox>
             <Button Name="Start" Margin="10,0" Content="_Start monitoring" Click="Begin"/>
         </StackPanel>
         <ComboBox Name="Units" Width="125" Padding="8" AutomationProperties.Name="Live units" SelectedIndex="0">
-            <ComboBoxItem>US units</ComboBoxItem>
+            <ComboBoxItem Name="UsUnits">US units</ComboBoxItem>
             <ComboBoxItem>Metric</ComboBoxItem>
         </ComboBox>
         <Button Background="#324249" Foreground="White" Margin="10,0" Content="Reset stats" Click="Reset"/>
@@ -24,7 +24,7 @@
         <WrapPanel Margin="0,0,0,10">
             <Button Content="Load profile" Click="LoadProfile" Background="#324249" Foreground="White"/>
             <Button Content="Save profile" Click="SaveProfile" Margin="10,0" Background="#324249" Foreground="White"/>
-            <TextBlock Text="Targets   High 10 Hz   /   Medium 5 Hz   /   Low 1 Hz" VerticalAlignment="Center"/>
+            <TextBlock Name="Targets" VerticalAlignment="Center"/>
         </WrapPanel>
         <StackPanel Name="Picker"/>
     </StackPanel>

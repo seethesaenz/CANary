@@ -6,8 +6,8 @@
     <StackPanel>
         <DockPanel>
             <ComboBox Name="Override" DockPanel.Dock="Right" Width="100" Padding="6" SelectedIndex="0">
-                <ComboBoxItem>Default</ComboBoxItem>
-                <ComboBoxItem>US units</ComboBoxItem>
+                <ComboBoxItem Name="DefaultUnits">Default</ComboBoxItem>
+                <ComboBoxItem Name="UsUnits">US units</ComboBoxItem>
                 <ComboBoxItem>Metric</ComboBoxItem>
             </ComboBox>
             <TextBlock Name="Current" DockPanel.Dock="Right" Margin="10,0,18,0" Foreground="#57E5BC" FontSize="22" FontWeight="SemiBold" MaxWidth="350" TextWrapping="Wrap"/>

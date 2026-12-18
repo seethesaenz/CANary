@@ -65,6 +65,9 @@ internal static class Measurements
                 Value("Readiness", Readiness(pid, a, b, c, d)),
             (0x04, [var a]) => Numeric("Engine load", 100.0 * a / 255, "%", "F1"),
             (0x05, [var a]) => Numeric("Coolant", a - 40, "°C"),
+            (>= 6 and <= 9, [var a]) => Numeric(
+                $"{(pid % 2 == 0 ? "Short" : "Long")}-term fuel trim · Bank {(pid < 8 ? 1 : 2)}",
+                (a - 128) * 100.0 / 128, "%"),
             (0x0B, [var a]) => Numeric("Intake pressure", a, "kPa"),
             (0x0C, [var a, var b]) => Numeric("Engine speed", (256 * a + b) / 4.0, "rpm"),
             (0x0D, [var a]) => Numeric("Vehicle speed", a, "km/h"),
@@ -73,7 +76,7 @@ internal static class Measurements
             (0x11, [var a]) => Numeric("Throttle", 100.0 * a / 255, "%", "F1"),
             (0x2F, [var a]) => Numeric("Fuel level", 100.0 * a / 255, "%", "F1"),
             (0x42, [var a, var b]) => Numeric("Module voltage", (256 * a + b) / 1000.0, "V", "F3"),
-            (0x01 or 0x02 or 0x04 or 0x05 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>
+            (0x01 or 0x02 or 0x04 or 0x05 or >= 6 and <= 9 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>
                 new(module, section, name, "Invalid length", ReadingState.Invalid),
             _ => new(module, section, name, Convert.ToHexString(data), ReadingState.Undecoded)
         };

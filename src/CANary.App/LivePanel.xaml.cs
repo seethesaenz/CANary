@@ -11,7 +11,7 @@ namespace CANary.App;
 public partial class LivePanel : UserControl
 {
     private record Option(ScanRow Row, CheckBox Include, ComboBox Rate);
-    private record Setting(SensorId Sensor, Priority Priority);
+
     private readonly List<Option> options = [];
     private readonly Dictionary<SensorId, LiveChart> charts = [];
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(33) };
@@ -20,7 +20,8 @@ public partial class LivePanel : UserControl
     public LivePanel()
     {
         InitializeComponent();
-        Mode.SelectedIndex = 0;
+        Mode.SelectedItem = Overview;
+        Targets.Text = "Targets   " + string.Join("   /   ", Enum.GetValues<Priority>().Select(p => $"{p} {1000 / (int)p} Hz"));
         timer.Tick += (_, _) => Refresh();
         Units.SelectionChanged += (_, _) => Refresh();
         Follow.Checked += (_, _) => Refresh();
@@ -38,14 +39,9 @@ public partial class LivePanel : UserControl
             int pid = row.Sensor!.Pid;
             string label = $"{row.Module}   ·   {pid:X2}    {row.Name}";
             var include = new CheckBox { Content = label, Foreground = Foreground,
-                IsChecked = pid is 4 or 5 or 12 or 13 or 17, VerticalAlignment = VerticalAlignment.Center };
+                IsChecked = row.Sensor.Essential, VerticalAlignment = VerticalAlignment.Center };
             var rate = new ComboBox { ItemsSource = Enum.GetValues<Priority>(), Width = 115,
-                SelectedItem = pid switch
-                {
-                    12 or 13 or 17 => Priority.High,
-                    4 or >= 6 and <= 11 or 16 or 0x23 or 0x59 => Priority.Medium,
-                    _ => Priority.Low
-                }};
+                SelectedItem = row.Sensor.DefaultPriority };
             System.Windows.Automation.AutomationProperties.SetName(rate, label + " priority");
             var line = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(rate, Dock.Right);
@@ -55,25 +51,21 @@ public partial class LivePanel : UserControl
             options.Add(new(row, include, rate));
             include.Click += (_, _) => UpdateSelection();
         }
-        Mode.SelectedIndex = 0;
+        Mode.SelectedItem = Overview;
         UpdateSelection();
     }
 
-    private IEnumerable<Setting> Selection()
+    private IEnumerable<SensorSetting> Selection()
     {
-        var overview = options.Where(o => o.Row.Sensor!.Pid is 4 or 5 or 12 or 13 or 17);
-        var selected = Mode.SelectedIndex switch
-        {
-            0 => overview.Any() ? overview : options.Take(1),
-            1 => options.Where(o => o.Include.IsChecked == true),
-            _ => options
-        };
-        return selected.Select(o => new Setting(o.Row.Sensor!, (Priority)o.Rate.SelectedItem));
+        var selected = options.Where(o => Mode.SelectedItem == Overview ? o.Row.Sensor!.Essential
+            : Mode.SelectedItem != CustomMode || o.Include.IsChecked == true);
+        return selected.Select(o => new SensorSetting(o.Row.Sensor!,
+            Mode.SelectedItem == CustomMode ? (Priority)o.Rate.SelectedItem : o.Row.Sensor!.DefaultPriority));
     }
 
     private void ChangeMode(object sender, SelectionChangedEventArgs e)
     {
-        Custom.Visibility = Mode.SelectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
+        Custom.Visibility = Mode.SelectedItem == CustomMode ? Visibility.Visible : Visibility.Collapsed;
         UpdateSelection();
     }
 
@@ -82,6 +74,7 @@ public partial class LivePanel : UserControl
         int count = Selection().Count();
         Start.IsEnabled = count > 0;
         Hint.Text = options.Count == 0 ? "Scan first to discover supported readings."
+            : count == 0 ? "No readings selected. Choose sensors in Custom or use Comprehensive."
             : $"{count} of {options.Count} selected   ·   Time in seconds   ·   Drag to pan or scroll over a graph to zoom";
     }
 
@@ -109,14 +102,14 @@ public partial class LivePanel : UserControl
         await model.MonitorAsync(plan, (ms, row) => charts[row.Sensor!].History.Append(ms, row));
         timer.Stop();
         Refresh();
-        if (Mode.SelectedIndex == 1) Custom.Visibility = Visibility.Visible;
+        if (Mode.SelectedItem == CustomMode) Custom.Visibility = Visibility.Visible;
     }
 
     private void Refresh()
     {
         if (!IsVisible || DataContext is not ConnectionViewModel model) return;
         foreach (var chart in charts.Values)
-            chart.Display(model.Elapsed.ElapsedMilliseconds, Units.SelectedIndex == 0, Follow.IsChecked == true);
+            chart.Display(model.Elapsed.ElapsedMilliseconds, Units.SelectedItem == UsUnits, Follow.IsChecked == true);
     }
 
     private void Reset(object sender, RoutedEventArgs e)
@@ -132,13 +125,7 @@ public partial class LivePanel : UserControl
         if (dialog.ShowDialog() != true) return;
         try
         {
-            string temp = dialog.FileName + "." + Guid.NewGuid() + ".tmp";
-            try
-            {
-                File.WriteAllText(temp, JsonSerializer.Serialize(Selection()));
-                File.Move(temp, dialog.FileName, true);
-            }
-            finally { File.Delete(temp); }
+            SensorSetting.Save(dialog.FileName, Selection());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -152,19 +139,14 @@ public partial class LivePanel : UserControl
         if (dialog.ShowDialog() != true) return;
         try
         {
-            using var file = File.OpenRead(dialog.FileName);
-            if (file.Length > 262144) throw new JsonException();
-            var settings = JsonSerializer.Deserialize<Setting[]>(file);
-            if (settings is not { Length: > 0 } || settings.Any(s => s?.Sensor == null || !Enum.IsDefined(s.Priority)))
-                throw new JsonException();
-            var plan = settings.ToDictionary(s => s.Sensor, s => s.Priority);
+            var plan = SensorSetting.Load(dialog.FileName);
             foreach (var option in options)
             {
                 option.Include.IsChecked = plan.TryGetValue(option.Row.Sensor!, out var rate);
                 if (option.Include.IsChecked == true) option.Rate.SelectedItem = rate;
             }
             UpdateSelection();
-            int missing = settings.Length - Selection().Count();
+            int missing = plan.Count - Selection().Count();
             if (missing > 0) Hint.Text = $"{missing} profile readings unavailable on this scan. " + Hint.Text;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)

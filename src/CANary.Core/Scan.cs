@@ -1,7 +1,16 @@
 namespace CANary.Core;
 
 public enum ReadingState { Valid, NoData, Invalid, Undecoded, Unsupported }
-public sealed record SensorId(string Module, int Pid);
+public sealed record SensorId(string Module, int Pid)
+{
+    public bool Essential => Pid is 4 or 5 or 12 or 13 or 17;
+    public Priority DefaultPriority => Pid switch
+    {
+        12 or 13 or 17 => Priority.High,
+        4 or >= 6 and <= 11 or 16 or 0x23 or 0x59 => Priority.Medium,
+        _ => Priority.Low
+    };
+}
 public enum Priority { High = 100, Medium = 200, Low = 1000 }
 
 public record ScanRow(string Module, string Section, string Name, string Value,
@@ -9,6 +18,7 @@ public record ScanRow(string Module, string Section, string Name, string Value,
 {
     public DateTimeOffset Received { get; } = DateTimeOffset.UtcNow;
     public SensorId? Sensor { get; init; }
+    public bool HasSample => State is ReadingState.Valid or ReadingState.Undecoded;
     public double? Number { get; init; }
     public string Unit { get; init; } = "";
 }
