@@ -12,6 +12,7 @@ public abstract partial class Adapter
         var connection = Connect(token);
         Progress?.Invoke(Stage.Scanning);
         var rows = new List<ScanRow>();
+        string? interruption = null;
         void Add(ScanRow row)
         {
             rows.Add(row);
@@ -20,6 +21,8 @@ public abstract partial class Adapter
 
         try
         {
+            foreach (var module in connection.InvalidSources)
+                Add(new(module, "Coverage", "0100", "Invalid discovery reply", ReadingState.Invalid));
             ScanCodes(connection, Add, token);
             var frames = new Dictionary<string, string>();
             foreach (var (module, data) in Read("020200", connection.Responders, Add, token))
@@ -27,12 +30,12 @@ public abstract partial class Adapter
                 if (data.Length != 2)
                     Add(new(module, "Freeze frame", "Trigger", "Incomplete frame", ReadingState.Invalid));
                 else if (data is [0, 0])
-                    Add(new(module, "Freeze frame", "Frame 0", "No saved frame"));
+                    Add(new(module, "Freeze frame", "Frame 0", "No saved frame", FrameTrigger: "0000"));
                 else
                 {
-                    string code = Code(data[0], data[1]);
-                    frames[module] = $"Freeze frame 0 · {code[..5]}";
-                    Add(new(module, frames[module], "Trigger", code));
+                    string code = Measurements.CodeId(data[0], data[1]);
+                    frames[module] = $"Freeze frame 0 · {code}";
+                    Add(new(module, frames[module], "Trigger", code, FrameTrigger: code));
                 }
             }
             if (frames.Count > 0) Sample("02", frames.Keys, Add, token, frames: frames);
@@ -40,11 +43,12 @@ public abstract partial class Adapter
             Sample("09", connection.Responders, Add, token);
             Sample("06", connection.Responders, Add, token);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException)
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
         {
-            Add(new("EX", "Coverage", "Scan interrupted", e.Message, ReadingState.Invalid));
+            interruption = e is OperationCanceledException ? "Scan cancelled. Earlier results preserved." : e.Message;
+            Add(new("EX", "Coverage", "Scan interrupted", interruption, ReadingState.Invalid));
         }
-        return new(connection, rows);
+        return new(connection, rows, interruption);
     }
 
     private void ScanCodes(Connection connection, Action<ScanRow> Add, CancellationToken token)
@@ -61,7 +65,10 @@ public abstract partial class Adapter
                 }
                 if (payload[0] == 0) Add(new(module, "Fault codes", name, "No codes"));
                 for (int i = 1; i < payload.Length; i += 2)
-                    Add(new(module, "Fault codes", name, Code(payload[i], payload[i + 1])));
+                {
+                    var code = Measurements.CodeId(payload[i], payload[i + 1]);
+                    Add(new(module, "Fault codes", name, Describe(code), FaultCode: code));
+                }
             }
         }
     }
@@ -103,9 +110,8 @@ public abstract partial class Adapter
         }
     }
 
-    private static string Code(byte high, byte low)
+    private static string Describe(string code)
     {
-        var code = $"{"PCBU"[high >> 6]}{high & 63:X2}{low:X2}";
         return code switch
         {
             "P0302" => "P0302 · Cylinder 2 misfire detected",
@@ -119,19 +125,29 @@ public abstract partial class Adapter
     {
         var lines = Ask(command, token);
         if (lines is ["NO DATA"]) lines = Ask(command, token);
-        var replies = CanFrames.Decode(lines);
         var header = Convert.FromHexString(command);
+        var replies = CanFrames.Decode(lines, header[0]);
         header[0] += 0x40;
         if (replies.ContainsKey("Unknown"))
             add(new("EX", "Coverage", command, "Unrecognized reply", ReadingState.Invalid));
-        foreach (var module in expected)
+        // Functional requests can reveal new responders even after PID discovery.
+        var targets = expected.ToHashSet();
+        if (command is "03" or "07" or "0A" or "020200" or "0600" or "0900")
+        {
+            foreach (var source in replies.Keys.Where(k => k != "Unknown"))
+                if (targets.Add(source))
+                    add(new(source, "Coverage", command, "Additional responder outside initial discovery", ReadingState.Invalid));
+        }
+        string label = command switch { "03" => "Stored", "07" => "Pending", "0A" => "Permanent", _ => command };
+        string section = command.Length == 2 ? "Fault codes" : "Coverage";
+        foreach (var module in targets)
         {
             if (!replies.TryGetValue(module, out var reply))
-                add(new(module, "Coverage", command, "No response", ReadingState.NoData));
+                add(new(module, section, label, "No response", ReadingState.NoData));
             else if (reply is [0x7F, var service, 0x11 or 0x12 or 0x31] && service == header[0] - 0x40)
-                add(new(module, "Coverage", command, "Unsupported", ReadingState.Unsupported));
+                add(new(module, section, label, "Unsupported", ReadingState.Unsupported));
             else if (reply == null || !reply.AsSpan().StartsWith(header))
-                add(new(module, "Coverage", command, "Invalid response", ReadingState.Invalid));
+                add(new(module, section, label, "Invalid response", ReadingState.Invalid));
             else
                 yield return (module, reply[header.Length..]);
         }

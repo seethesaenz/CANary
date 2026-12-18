@@ -6,6 +6,33 @@ namespace CANary.Tests;
 public class ScanTests
 {
     [Fact]
+    public void Interrupted_request_remains_in_the_exchange_log()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Interrupted);
+        var writes = new List<string>();
+        ex.Exchange += (command, _) => writes.Add(command);
+        ex.Scan(CancellationToken.None);
+        Assert.Equal("07", writes.Last());
+    }
+
+    [Fact]
+    public void Codes_from_a_module_missing_in_initial_discovery_are_not_lost()
+    {
+        using var ex = new Replay("7E8 02 43 00\r7E9 02 43 00\r7EA 04 43 01 03 02");
+        var scan = ex.Scan(CancellationToken.None);
+        Assert.Contains(scan.Rows, r => r.Module == "7EA" && r.Name == "Stored" && r.Value.StartsWith("P0302"));
+        Assert.True(scan.Partial);
+    }
+
+    [Fact]
+    public void Pending_negative_response_can_be_followed_by_final_data()
+    {
+        using var ex = new Replay("7E8 03 7F 03 78\r7E9 02 43 00\r7E8 04 43 01 03 02");
+        var scan = ex.Scan(CancellationToken.None);
+        Assert.Contains(scan.Rows, r => r.Module == "7E8" && r.Name == "Stored" && r.Value.StartsWith("P0302"));
+    }
+
+    [Fact]
     public void Vehicle_information_and_monitor_results_preserve_source_and_unknown_scaling()
     {
         using var ex = new SimulatedAdapter(Scenario.Healthy);
@@ -53,17 +80,39 @@ public class ScanTests
     public void Only_exact_read_shapes_are_accepted(string command)
         => Assert.Throws<ArgumentException>(() => Adapter.Frame(command));
 
-    private sealed class Replay(string codes) : Adapter
+    [Fact]
+    public void Discovery_identifies_the_source_of_malformed_frames_in_coverage()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Partial);
+        var scan = ex.Scan(CancellationToken.None);
+        Assert.Contains(scan.Rows, r => r.Module == "7E9" && r.Name == "0100" && r.State == ReadingState.Invalid);
+    }
+
+    [Fact]
+    public void Invalid_trigger_length_is_a_failure_even_if_other_services_are_complete()
+    {
+        using var ex = new Replay("7E8 02 43 00\r7E9 02 43 00", true);
+        var scan = ex.Scan(CancellationToken.None);
+        Assert.Contains(scan.Rows, row => row.Name == "PID 02" && row.State == ReadingState.Invalid);
+        Assert.True(scan.Partial);
+    }
+
+    private sealed class Replay(string codes, bool badTrigger = false) : Adapter
     {
         protected override string Transfer(string frame, int timeoutMs, CancellationToken token) => frame switch
         {
             "STDI\r" => "OBDLink EX r1.0.0",
             "STI\r" => "STN2232 v5.10.3",
             "ATWS\r" => "ELM327 v1.4b",
+            "0100\r" when badTrigger => "7E8 06 41 00 40 00 00 00\r7E9 06 41 00 00 00 00 00",
+            "0102\r" => "7E8 03 41 02 03",
             "0100\r" => "7E8 06 41 00 00 00 00 00\r7E9 06 41 00 00 00 00 00",
             "03\r" => codes,
             "07\r" => "7E8 02 47 00\r7E9 02 47 00",
             "0A\r" => "7E8 02 4A 00\r7E9 02 4A 00",
+            "020200\r" => "7E8 05 42 02 00 00 00\r7E9 05 42 02 00 00 00",
+            "0900\r" => "7E8 06 49 00 00 00 00 00\r7E9 06 49 00 00 00 00 00",
+            "0600\r" => "7E8 06 46 00 00 00 00 00\r7E9 06 46 00 00 00 00 00",
             _ => "OK"
         };
         public override void Dispose() { }
@@ -74,6 +123,7 @@ public class ScanTests
     {
         using var ex = new Replay("7E8 10 08 43 03 03 02 C1 23\r7E9 02 43 00 00 00 00 00 00\r7E8 21 41 23 AA AA AA AA AA");
         var scan = ex.Scan(CancellationToken.None);
+        Assert.False(scan.Partial);
         Assert.Equal(["P0302 · Cylinder 2 misfire detected","U0123","C0123"],
             scan.Rows.Where(r => r.Module == "7E8" && r.Name == "Stored").Select(r => r.Value));
     }
@@ -101,6 +151,7 @@ public class ScanTests
         Assert.Contains(scan.Rows, r => r.Module == "7E8" && r.Name == "Pending" && r.Value.StartsWith("P0302"));
         Assert.Contains(scan.Rows, r => r.Module == "7E9" && r.Name == "Permanent" && r.Value.StartsWith("P0700"));
         Assert.Contains(scan.Rows, r => r.Module == "7E9" && r.Name == "Stored" && r.Value == "No codes");
+        Assert.Equal(["P0302 · 7E8 · Frame 0 available", "P0700 · 7E9 · No matching frame 0"], scan.FaultSummary());
         Assert.False(scan.Partial);
     }
 }

@@ -23,7 +23,17 @@ public abstract partial class Adapter : IDisposable
     private string[] Ask(string command, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var response = Transfer(Frame(command), command == "0100" ? 15000 : command[0] == '0' ? 2000 : 3000, token);
+        string response;
+        try
+        {
+            int timeout = command == "0100" ? 15000 : command[0] == '0' ? 2000 : 3000;
+            response = Transfer(Frame(command), timeout, token);
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
+        {
+            Exchange?.Invoke(command, $"Failed · {e.Message}");
+            throw;
+        }
         var lines = response.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => line != command).ToArray();
         Exchange?.Invoke(command, string.Join(" · ", lines));
@@ -62,15 +72,15 @@ public abstract partial class Adapter : IDisposable
         if (lines is ["NO DATA" or "UNABLE TO CONNECT"] or ["SEARCHING...", "NO DATA" or "UNABLE TO CONNECT"])
             lines = Ask("0100", token);
         var modules = new Dictionary<string, uint>();
-        bool partial = false;
-        foreach (var (module, data) in CanFrames.Decode(lines))
+        var invalid = new List<string>();
+        foreach (var (module, data) in CanFrames.Decode(lines, 1))
         {
             if (data is [0x41, 0, _, _, _, _]) modules[module] = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(2));
-            else partial = true;
+            else invalid.Add(module);
         }
         if (modules.Count == 0)
             throw new IOException("No valid CAN response. Check the ignition and cable, then retry.");
-        Progress?.Invoke(partial ? Stage.PartialResponse : Stage.CheckComplete);
-        return new(device[0], chip[0], modules, partial);
+        Progress?.Invoke(invalid.Count > 0 ? Stage.PartialResponse : Stage.CheckComplete);
+        return new(device[0], chip[0], modules, invalid.ToArray());
     }
 }

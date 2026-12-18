@@ -5,6 +5,8 @@ namespace CANary.Diagnostics;
 
 internal static class Measurements
 {
+    public static string CodeId(byte high, byte low) => $"{"PCBU"[high >> 6]}{high & 63:X2}{low:X2}";
+
     public static ScanRow VehicleInfo(string module, int pid, byte[] data)
     {
         const string section = "Vehicle";
@@ -52,7 +54,7 @@ internal static class Measurements
         return (pid, data) switch
         {
             (0x02, [0, 0]) => Value("Freeze frame trigger", "None"),
-            (0x02, [var a, var b]) => Value("Freeze frame trigger", $"{"PCBU"[a >> 6]}{a & 63:X2}{b:X2}"),
+            (0x02, [var a, var b]) => Value("Freeze frame trigger", CodeId(a, b)),
             (0x01 or 0x41, [var a, var b, var c, var d]) =>
                 Value("Readiness", Readiness(pid, a, b, c, d)),
             (0x04, [var a]) => Value("Engine load", $"{100.0 * a / 255:F1}%"),
@@ -65,7 +67,7 @@ internal static class Measurements
             (0x11, [var a]) => Value("Throttle", $"{100.0 * a / 255:F1}%"),
             (0x2F, [var a]) => Value("Fuel level", $"{100.0 * a / 255:F1}%"),
             (0x42, [var a, var b]) => Value("Module voltage", $"{(256 * a + b) / 1000.0:F3} V"),
-            (0x01 or 0x04 or 0x05 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>
+            (0x01 or 0x02 or 0x04 or 0x05 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>
                 new(module, section, name, "Invalid length", ReadingState.Invalid),
             _ => new(module, section, name, Convert.ToHexString(data), ReadingState.Undecoded)
         };

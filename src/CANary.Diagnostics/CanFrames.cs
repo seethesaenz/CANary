@@ -4,7 +4,7 @@ namespace CANary.Diagnostics;
 
 internal static class CanFrames
 {
-    public static Dictionary<string, byte[]?> Decode(string[] lines)
+    public static Dictionary<string, byte[]?> Decode(string[] lines, byte service)
     {
         var groups = new Dictionary<string, List<byte[]>>();
         foreach (var line in lines)
@@ -14,13 +14,17 @@ internal static class CanFrames
             var module = match.Success ? match.Groups[1].Value : "Unknown";
             var data = match.Groups[2].Value;
             if (!groups.TryGetValue(module, out var frames)) groups[module] = frames = [];
-            frames.Add(Regex.IsMatch(data, @"^(?:[0-9A-F]{2}){2,8}$") ? Convert.FromHexString(data) : []);
+            byte[] bytes = Regex.IsMatch(data, @"^(?:[0-9A-F]{2}){2,8}$") ? Convert.FromHexString(data) : [];
+            // A pending reply precedes the final payload in the same prompt-delimited exchange.
+            if (frames.Count == 0 && bytes is [3, 0x7F, var pending, 0x78, ..] && pending == service) continue;
+            frames.Add(bytes);
         }
         return groups.ToDictionary(g => g.Key, g => Assemble(g.Value));
     }
 
     private static byte[]? Assemble(List<byte[]> frames)
     {
+        if (frames.Count == 0) return null;
         var first = frames[0];
         if (first.Length == 0) return null;
         if (first[0] is >= 1 and <= 7)

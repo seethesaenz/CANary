@@ -92,7 +92,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         pending = cancellation;
         IProgress<Action> progress = new Progress<Action>(action =>
         {
-            if (pending == cancellation && !cancellation.IsCancellationRequested) action();
+            if (pending == cancellation) action();
         });
         Show("Identifying adapter", "Checking EX identity and firmware.");
         try
@@ -106,7 +106,11 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
                         => new SerialAdapter(port.Name),
                     _ => throw new IOException("Port changed. Refresh the device list.")
                 };
-                adapter.Exchange += (command, response) => progress.Report(() => Exchanges.Add($"{command,-7} {response}"));
+                adapter.Exchange += (command, response) =>
+                {
+                    var entry = $"{DateTimeOffset.Now:HH:mm:ss.fff}  {command,-7} {response}";
+                    progress.Report(() => Exchanges.Add(entry));
+                };
                 adapter.Progress += stage => progress.Report(() =>
                 {
                     if (stage == Stage.AdapterConnected) Show("Adapter connected", "Configuring the EX.");
@@ -118,19 +122,20 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             });
             if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
             Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
-            Responders = string.Join("   /   ", result.Connection.Responders);
+            Responders = string.Join("   /   ", result.Connection.Responders.Union(
+                result.Rows.Where(r => r.State == ReadingState.Valid).Select(r => r.Module)));
             if (rows.Count != result.Rows.Count)
             {
                 rows.Clear();
                 foreach (var row in result.Rows) rows.Add(row);
             }
-            int count = rows.Count(r => r.Section == "Fault codes" && r.State == ReadingState.Valid && r.Value != "No codes");
-            Summary = $"{count} code records received";
-            var interruption = rows.FirstOrDefault(r => r.Name == "Scan interrupted");
+            int count = rows.Count(r => r.FaultCode != null);
+            Summary = count > 0 ? string.Join(Environment.NewLine, result.FaultSummary())
+                : result.Partial ? "Unknown · incomplete scan" : "No code records received";
             if (result.Partial)
-                Show("Partial scan", interruption?.Value ?? "Some expected replies failed. Check Coverage before interpreting the results.", "#FFC170");
+                Show("Partial scan", result.Interruption ?? "Some expected replies failed. Check Coverage before interpreting the results.", "#FFC170");
             else
-                Show("Standard scan complete", $"{Summary}. See Coverage for unsupported or undecoded readings.",
+                Show("Standard scan complete", $"{count} code records received. See Coverage for unsupported or undecoded readings.",
                     count == 0 ? "#57E5BC" : "#FFC170");
         }
         catch (OperationCanceledException)
