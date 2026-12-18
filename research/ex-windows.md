@@ -1,6 +1,6 @@
 # OBDLink EX on Windows
 
-[CANary #2](https://github.com/seethesaenz/CANary/issues/2) · Documentation review, 17 December 2026 · No hardware tested
+[Establish the OBDLink EX connection requirements on Windows](https://github.com/seethesaenz/CANary/issues/2) · Documentation review, 17 December 2026 · No hardware tested
 
 Keep **port open**, **EX identified** and **vehicle responding** separate. Only a valid reply to an allowed read establishes the last state. The sequence below is a CANary recommendation based on the OBDLink Family Reference and Programming Manual (FRPM), revision F.
 
