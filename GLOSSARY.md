@@ -39,3 +39,12 @@ A reusable selection of readings and their sampling priorities for **live monito
 
 **Stale reading**:
 A previously valid reading that has missed its expected update. Its timestamp tells the owner when it was last valid.
+
+**Module discovery**:
+Identification of vehicle control modules that respond to approved read-only requests. Finding a module does not establish which readings or fault records CANary can retrieve.
+
+**Verified reading**:
+A measurement CANary can reproduce and match to an independent reference for the relevant vehicle and module configuration, with the source, units and scaling confirmed.
+
+**Module explorer**:
+A view of vehicle systems grouped by function, showing each module's identity, diagnostic coverage, fault records, readings and raw responses.
