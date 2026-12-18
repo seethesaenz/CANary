@@ -35,6 +35,9 @@ public partial class MainWindow : Window
 
     private void RefreshPorts(object sender, RoutedEventArgs e) => SetOptions();
 
+    private void SelectSection(object sender, RoutedEventArgs e)
+        => model.View((string)((RadioButton)sender).Content);
+
     private void SetOptions()
     {
         bool hardware = Usb.IsChecked == true;

@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using System.Buffers.Binary;
 using CANary.Core;
 
 namespace CANary.Diagnostics;
 
-public abstract class Adapter : IDisposable
+public abstract partial class Adapter : IDisposable
 {
     public event Action<Stage>? Progress;
     public event Action<string, string>? Exchange;
@@ -14,14 +15,15 @@ public abstract class Adapter : IDisposable
     public static string Frame(string command) => command switch
     {
         "STDI" or "STI" or "ATWS" or "ATE0" or "ATL0" or "ATS1" or "ATH1" or
-        "ATCAF1" or "ATM0" or "ATSP0" or "0100" => command + "\r",
+        "ATCAF1" or "ATM0" or "ATSP0" or "03" or "07" or "0A" => command + "\r",
+        _ when Regex.IsMatch(command, @"\A(?:0[169][0-9A-F]{2}|02[0-9A-F]{2}00)\z") => command + "\r",
         _ => throw new ArgumentException("Command outside the read-only allowlist.", nameof(command))
     };
 
     private string[] Ask(string command, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var response = Transfer(Frame(command), command == "0100" ? 15000 : 3000, token);
+        var response = Transfer(Frame(command), command == "0100" ? 15000 : command[0] == '0' ? 2000 : 3000, token);
         var lines = response.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => line != command).ToArray();
         Exchange?.Invoke(command, string.Join(" · ", lines));
@@ -59,18 +61,16 @@ public abstract class Adapter : IDisposable
         var lines = Ask("0100", token);
         if (lines is ["NO DATA" or "UNABLE TO CONNECT"] or ["SEARCHING...", "NO DATA" or "UNABLE TO CONNECT"])
             lines = Ask("0100", token);
-        var modules = new HashSet<string>();
+        var modules = new Dictionary<string, uint>();
         bool partial = false;
-        foreach (var line in lines)
+        foreach (var (module, data) in CanFrames.Decode(lines))
         {
-            if (line == "SEARCHING...") continue;
-            var match = Regex.Match(line.Replace(" ", ""), @"^(7E[89A-F]|18DAF1[0-9A-F]{2})064100[0-9A-F]{8}([0-9A-F]{2})?$");
-            if (match.Success) modules.Add(match.Groups[1].Value);
+            if (data is [0x41, 0, _, _, _, _]) modules[module] = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(2));
             else partial = true;
         }
         if (modules.Count == 0)
             throw new IOException("No valid CAN response. Check the ignition and cable, then retry.");
         Progress?.Invoke(partial ? Stage.PartialResponse : Stage.CheckComplete);
-        return new(device[0], chip[0], modules.ToArray(), partial);
+        return new(device[0], chip[0], modules, partial);
     }
 }

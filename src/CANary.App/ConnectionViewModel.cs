@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.IO;
+using System.Windows.Data;
 using CANary.Core;
 using CANary.Diagnostics;
 
@@ -14,13 +15,48 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<string> Exchanges { get; } = [];
+    private readonly ObservableCollection<ScanRow> rows = [];
+    public ListCollectionView Results { get; }
+    public string Summary { get; private set; } = "Not scanned";
+    public string Guidance { get; private set; } = "";
+
+    public ConnectionViewModel()
+    {
+        Results = new ListCollectionView(rows);
+        View("Fault codes");
+    }
+
+    public void View(string section)
+    {
+        Results.Filter = item =>
+        {
+            var row = (ScanRow)item;
+            return section switch
+            {
+                "Freeze frame" => row.Section.StartsWith(section, StringComparison.Ordinal),
+                "Coverage" => row.State != ReadingState.Valid,
+                _ => row.Section == section
+            };
+        };
+        Guidance = section switch
+        {
+            "Coverage" => "Missing, invalid, unsupported and undecoded readings",
+            "Freeze frame" => "Frame 0 by module and triggering code",
+            "Snapshot" => "Single readings at scan time · Metric units",
+            "Monitors" => "Stored tests · Raw values and limits are hexadecimal",
+            "Vehicle" => "Vehicle identifiers · Keep these details private",
+            _ => "Standard OBD-II · Results by source and status"
+        };
+        PropertyChanged?.Invoke(this, new(null));
+    }
+
     public bool Idle => pending == null;
     public bool CanAct => selection != null && pending?.IsCancellationRequested != true;
-    public string ActionLabel => Idle ? "Connect" : "Cancel";
+    public string ActionLabel => Idle ? "Scan" : "Cancel";
     public string SourceLabel => hardware ? "USB    /    115200 BAUD" : "SIMULATOR    /    SYNTHETIC DATA";
     public string Heading => hardware ? "OBDLink EX" : "2015 Ford F-150";
     public string Subtitle => hardware
-        ? "Select only the EX port. Connect checks the adapter and requests supported parameters over CAN."
+        ? "Select the EX port to read standard codes, freeze frames and vehicle data over CAN."
         : "XLT 4WD   ·   2.7L EcoBoost   ·   Simulation runs without opening a serial port.";
     public string Status { get; private set; } = "";
     public string Detail { get; private set; } = "";
@@ -41,9 +77,11 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         if (!Idle) return;
         selection = option;
         Exchanges.Clear();
+        rows.Clear();
+        Summary = "Not scanned";
         Device = Responders = "Not checked";
         Show("Ready to connect", hardware ? "Choose the EX port. If missing, check the USB cable and FTDI driver."
-            : "Choose a scenario and connect to try the read-only handshake.");
+            : "Choose a scenario and scan. Try Misfire to inspect a saved freeze frame.");
     }
 
     public async Task ConnectAsync()
@@ -72,18 +110,28 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
                 adapter.Progress += stage => progress.Report(() =>
                 {
                     if (stage == Stage.AdapterConnected) Show("Adapter connected", "Configuring the EX.");
+                    if (stage == Stage.Scanning) Show("Scanning", "Reading codes, saved conditions and supported parameters…");
                     if (stage == Stage.WaitingForVehicle) Show("Waiting for vehicle", "Checking for a supported CAN reply.");
                 });
-                return adapter.Connect(cancellation.Token);
+                adapter.Reading += row => progress.Report(() => rows.Add(row));
+                return adapter.Scan(cancellation.Token);
             });
-            cancellation.Token.ThrowIfCancellationRequested();
-            if (selection is ExPort port) port.Remember();
-            Device = result.Adapter + "  ·  " + result.Firmware;
-            Responders = string.Join("   /   ", result.Responders);
-            Show(result.HasInvalidReplies ? "Partial response" : "Check complete",
-                result.HasInvalidReplies ? "Unrecognized or incomplete response. Coverage is unknown."
-                    : "Supported parameters received. Connection closed after this read-only check.",
-                result.HasInvalidReplies ? "#FFC170" : "#57E5BC");
+            if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
+            Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
+            Responders = string.Join("   /   ", result.Connection.Responders);
+            if (rows.Count != result.Rows.Count)
+            {
+                rows.Clear();
+                foreach (var row in result.Rows) rows.Add(row);
+            }
+            int count = rows.Count(r => r.Section == "Fault codes" && r.State == ReadingState.Valid && r.Value != "No codes");
+            Summary = $"{count} code records received";
+            var interruption = rows.FirstOrDefault(r => r.Name == "Scan interrupted");
+            if (result.Partial)
+                Show("Partial scan", interruption?.Value ?? "Some expected replies failed. Check Coverage before interpreting the results.", "#FFC170");
+            else
+                Show("Standard scan complete", $"{Summary}. See Coverage for unsupported or undecoded readings.",
+                    count == 0 ? "#57E5BC" : "#FFC170");
         }
         catch (OperationCanceledException)
         {
