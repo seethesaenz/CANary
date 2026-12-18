@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.IO;
 using System.Windows.Data;
 using CANary.Core;
@@ -12,6 +13,10 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     private object? selection;
     private bool hardware => selection is not Scenario;
     private CancellationTokenSource? pending;
+    public ScanResult? Scan { get; private set; }
+    public event Action<ScanResult?>? ScanChanged;
+    public bool Monitoring { get; private set; }
+    public Stopwatch Elapsed { get; } = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<string> Exchanges { get; } = [];
@@ -52,7 +57,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
 
     public bool Idle => pending == null;
     public bool CanAct => selection != null && pending?.IsCancellationRequested != true;
-    public string ActionLabel => Idle ? "Scan" : "Cancel";
+    public string ActionLabel => Idle ? "Scan" : Monitoring ? "Stop monitoring" : "Cancel";
     public string SourceLabel => hardware ? "USB    /    115200 BAUD" : "SIMULATOR    /    SYNTHETIC DATA";
     public string Heading => hardware ? "OBDLink EX" : "2015 Ford F-150";
     public string Subtitle => hardware
@@ -76,6 +81,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     {
         if (!Idle) return;
         selection = option;
+        Scan = null;
+        ScanChanged?.Invoke(null);
         Exchanges.Clear();
         rows.Clear();
         Summary = "Not scanned";
@@ -83,6 +90,14 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         Show("Ready to connect", hardware ? "Choose the EX port. If missing, check the USB cable and FTDI driver."
             : "Choose a scenario and scan. Try Misfire to inspect a saved freeze frame.");
     }
+
+    private Adapter OpenAdapter() => selection switch
+    {
+        Scenario scenario => new SimulatedAdapter(scenario),
+        ExPort port when ExPort.Discover().Any(p => p.Id == port.Id && p.Name == port.Name)
+            => new SerialAdapter(port.Name),
+        _ => throw new IOException("Port changed. Refresh the device list.")
+    };
 
     public async Task ConnectAsync()
     {
@@ -99,13 +114,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             var result = await Task.Run(() =>
             {
-                using Adapter adapter = selection switch
-                {
-                    Scenario scenario => new SimulatedAdapter(scenario),
-                    ExPort port when ExPort.Discover().Any(p => p.Id == port.Id && p.Name == port.Name)
-                        => new SerialAdapter(port.Name),
-                    _ => throw new IOException("Port changed. Refresh the device list.")
-                };
+                using Adapter adapter = OpenAdapter();
                 adapter.Exchange += (command, response) =>
                 {
                     var entry = $"{DateTimeOffset.Now:HH:mm:ss.fff}  {command,-7} {response}";
@@ -121,6 +130,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
                 return adapter.Scan(cancellation.Token);
             });
             if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
+            Scan = result;
+            ScanChanged?.Invoke(result);
             Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
             Responders = string.Join("   /   ", result.Connection.Responders.Union(
                 result.Rows.Where(r => r.State == ReadingState.Valid).Select(r => r.Module)));
@@ -155,12 +166,55 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         }
     }
 
+    public async Task MonitorAsync(Dictionary<SensorId, Priority> choices, Action<long, ScanRow> receive)
+    {
+        if (!Idle || Scan == null || choices.Count == 0) return;
+        var scan = Scan;
+        using var cancel = new CancellationTokenSource();
+        pending = cancel;
+        Monitoring = true;
+        Elapsed.Restart();
+        Show("Connecting for live data", "Checking adapter and vehicle identity…");
+        IProgress<Action> updates = new Progress<Action>(action =>
+        {
+            if (pending == cancel && !cancel.IsCancellationRequested) action();
+        });
+        try
+        {
+            await Task.Run(() => Adapter.Monitor(OpenAdapter, scan, choices, row =>
+            {
+                long ms = Elapsed.ElapsedMilliseconds;
+                updates.Report(() => receive(ms, row));
+            }, recovering => updates.Report(() =>
+            {
+                if (recovering) Show("Reconnecting", "Checking the same adapter and VIN for up to 30 seconds…");
+                else Show("Live monitoring", $"{choices.Count} readings selected · {SourceLabel} · Last 60 seconds in memory", "#57E5BC");
+            }), cancel.Token));
+        }
+        catch (OperationCanceledException)
+        {
+            Show("Monitoring stopped", "Graphs paused. Starting again clears the live readings.");
+        }
+        catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException
+                                   or InvalidOperationException or ArgumentException)
+        {
+            Show("Monitoring interrupted", e.Message, "#FFC170");
+        }
+        finally
+        {
+            Elapsed.Stop();
+            pending = null;
+            Monitoring = false;
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
+
     public void Disconnect()
     {
         if (pending != null)
         {
             pending.Cancel();
-            Show("Disconnecting", "Stopping the connection check.");
+            Show("Disconnecting", "Releasing the adapter.");
         }
     }
 }

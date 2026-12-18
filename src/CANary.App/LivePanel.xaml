@@ -1,0 +1,33 @@
+<UserControl x:Class="CANary.App.LivePanel"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Foreground="White">
+ <StackPanel>
+    <WrapPanel>
+        <StackPanel Orientation="Horizontal" IsEnabled="{Binding Idle}">
+            <ComboBox Name="Mode" Width="160" Padding="8" AutomationProperties.Name="Sensor selection" SelectionChanged="ChangeMode">
+                <ComboBoxItem>Overview</ComboBoxItem>
+                <ComboBoxItem>Custom</ComboBoxItem>
+                <ComboBoxItem>Comprehensive</ComboBoxItem>
+            </ComboBox>
+            <Button Name="Start" Margin="10,0" Content="_Start monitoring" Click="Begin"/>
+        </StackPanel>
+        <ComboBox Name="Units" Width="125" Padding="8" AutomationProperties.Name="Live units" SelectedIndex="0">
+            <ComboBoxItem>US units</ComboBoxItem>
+            <ComboBoxItem>Metric</ComboBoxItem>
+        </ComboBox>
+        <Button Background="#324249" Foreground="White" Margin="10,0" Content="Reset stats" Click="Reset"/>
+        <CheckBox Name="Follow" IsChecked="True" Content="Follow time" VerticalAlignment="Center" Foreground="White"/>
+    </WrapPanel>
+    <TextBlock Name="Hint" Foreground="#A2B6BF" Margin="0,10" TextWrapping="Wrap"/>
+    <StackPanel Name="Custom" IsEnabled="{Binding Idle}" Visibility="Collapsed">
+        <WrapPanel Margin="0,0,0,10">
+            <Button Content="Load profile" Click="LoadProfile" Background="#324249" Foreground="White"/>
+            <Button Content="Save profile" Click="SaveProfile" Margin="10,0" Background="#324249" Foreground="White"/>
+            <TextBlock Text="Targets   High 10 Hz   /   Medium 5 Hz   /   Low 1 Hz" VerticalAlignment="Center"/>
+        </WrapPanel>
+        <StackPanel Name="Picker"/>
+    </StackPanel>
+    <StackPanel Name="Charts"/>
+ </StackPanel>
+</UserControl>

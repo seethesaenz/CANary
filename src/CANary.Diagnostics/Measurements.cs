@@ -47,26 +47,32 @@ internal static class Measurements
         }
     }
 
+    public static ScanRow Sample(string module, int pid, byte[] data) =>
+        Decode(module, "Snapshot", pid, data) with { Sensor = new(module, pid) };
+
     public static ScanRow Decode(string module, string section, int pid, byte[] data)
     {
         var name = $"PID {pid:X2}";
         ScanRow Value(string label, string text) => new(module, section, label, text);
+        ScanRow Numeric(string label, double number, string unit, string format = "0.##") =>
+            new(module, section, label, number.ToString(format) + (unit == "%" ? "" : " ") + unit)
+            { Number = number, Unit = unit };
         return (pid, data) switch
         {
             (0x02, [0, 0]) => Value("Freeze frame trigger", "None"),
             (0x02, [var a, var b]) => Value("Freeze frame trigger", CodeId(a, b)),
             (0x01 or 0x41, [var a, var b, var c, var d]) =>
                 Value("Readiness", Readiness(pid, a, b, c, d)),
-            (0x04, [var a]) => Value("Engine load", $"{100.0 * a / 255:F1}%"),
-            (0x05, [var a]) => Value("Coolant", $"{a - 40} °C"),
-            (0x0B, [var a]) => Value("Intake pressure", $"{a} kPa"),
-            (0x0C, [var a, var b]) => Value("Engine speed", $"{(256 * a + b) / 4.0:0.##} rpm"),
-            (0x0D, [var a]) => Value("Vehicle speed", $"{a} km/h"),
-            (0x0F, [var a]) => Value("Intake air", $"{a - 40} °C"),
-            (0x10, [var a, var b]) => Value("Air flow", $"{(256 * a + b) / 100.0:F2} g/s"),
-            (0x11, [var a]) => Value("Throttle", $"{100.0 * a / 255:F1}%"),
-            (0x2F, [var a]) => Value("Fuel level", $"{100.0 * a / 255:F1}%"),
-            (0x42, [var a, var b]) => Value("Module voltage", $"{(256 * a + b) / 1000.0:F3} V"),
+            (0x04, [var a]) => Numeric("Engine load", 100.0 * a / 255, "%", "F1"),
+            (0x05, [var a]) => Numeric("Coolant", a - 40, "°C"),
+            (0x0B, [var a]) => Numeric("Intake pressure", a, "kPa"),
+            (0x0C, [var a, var b]) => Numeric("Engine speed", (256 * a + b) / 4.0, "rpm"),
+            (0x0D, [var a]) => Numeric("Vehicle speed", a, "km/h"),
+            (0x0F, [var a]) => Numeric("Intake air", a - 40, "°C"),
+            (0x10, [var a, var b]) => Numeric("Air flow", (256 * a + b) / 100.0, "g/s", "F2"),
+            (0x11, [var a]) => Numeric("Throttle", 100.0 * a / 255, "%", "F1"),
+            (0x2F, [var a]) => Numeric("Fuel level", 100.0 * a / 255, "%", "F1"),
+            (0x42, [var a, var b]) => Numeric("Module voltage", (256 * a + b) / 1000.0, "V", "F3"),
             (0x01 or 0x02 or 0x04 or 0x05 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>
                 new(module, section, name, "Invalid length", ReadingState.Invalid),
             _ => new(module, section, name, Convert.ToHexString(data), ReadingState.Undecoded)

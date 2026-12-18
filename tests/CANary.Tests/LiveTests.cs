@@ -1,0 +1,153 @@
+using CANary.Core;
+using CANary.Diagnostics;
+
+namespace CANary.Tests;
+
+public class LiveTests
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Lost_connection_leaves_a_gap_and_only_recovers_if_not_cancelled(bool stop)
+    {
+        using var sim = new SimulatedAdapter(Scenario.Healthy);
+        var scan = sim.Scan(default);
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var plan = new Dictionary<SensorId, Priority> { [new("7E8", 12)] = Priority.High };
+        int opened = 0;
+        Adapter Open()
+        {
+            var adapter = new SimulatedAdapter(Scenario.Healthy);
+            if (++opened == 1) adapter.Exchange += (command, _) =>
+            {
+                if (command == "010C") throw new IOException("USB disconnected");
+            };
+            return adapter;
+        }
+        var states = new List<ReadingState>();
+        Assert.Throws<OperationCanceledException>(() => Adapter.Monitor(Open, scan, plan, row =>
+        {
+            states.Add(row.State);
+            if (row.Number != null) cancel.Cancel();
+        }, recovering => { if (recovering && stop) cancel.Cancel(); }, cancel.Token));
+        Assert.Equal(stop ? 1 : 2, opened);
+        Assert.Equal(ReadingState.NoData, states.First());
+        if (!stop) Assert.Equal(ReadingState.Valid, states.Last());
+    }
+
+    [Fact]
+    public void Different_vehicle_cannot_resume_a_live_session()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Healthy);
+        var scan = ex.Scan(default);
+        var other = scan with { Rows = scan.Rows.Select(r => r.Name == "VIN"
+            ? r with { Value = "1TEST123456789013" } : r).ToArray() };
+        var plan = new Dictionary<SensorId, Priority> { [new("7E8", 12)] = Priority.High };
+        Assert.Throws<InvalidOperationException>(() => ex.StartMonitoring(other, plan, default));
+        Assert.Equal("0902", ex.Commands.Last());
+    }
+
+    [Theory]
+    [InlineData("°C", 100, "°F", 212)]
+    [InlineData("km/h", 100, "mph", 62.1371)]
+    [InlineData("kPa", 100, "psi", 14.5038)]
+    [InlineData("g/s", 100, "lb/min", 13.2277)]
+    public void Us_display_converts_from_original_units(string original, double n, string unit, double expected)
+    {
+        var display = DisplayUnit.For(original, true);
+        Assert.Equal(unit, display.Label);
+        Assert.Equal(expected, display.Convert(n), 4);
+        Assert.Equal(n, DisplayUnit.For(original, false).Convert(n));
+    }
+
+    [Fact]
+    public void Live_simulator_varies_and_backs_off_after_a_missing_read()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Dropout);
+        var scan = ex.Scan(CancellationToken.None);
+        var id = new SensorId("7E8", 12);
+        var live = ex.StartMonitoring(scan, new Dictionary<SensorId, Priority> { [id] = Priority.High }, default);
+        var samples = new List<ScanRow>();
+        for (int ms = 0; ms < 6000; ms += 100) live.Poll(ms, samples.Add, default);
+        Assert.Contains(samples, s => s.State == ReadingState.NoData);
+        Assert.True(samples.Count < 60);
+        Assert.True(samples.Select(s => s.Number).Distinct().Count() > 5);
+        Assert.All(samples, row => Assert.Equal(id, row.Sensor));
+    }
+
+    [Fact]
+    public void Reject_unadvertised_parameters_before_sending_any_requests()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Healthy);
+        var scan = ex.Scan(default);
+        int before = ex.Commands.Count;
+        var selection = new Dictionary<SensorId, Priority> { [new("7E8", 0x11)] = Priority.High };
+        Assert.Throws<ArgumentException>(() => ex.StartMonitoring(scan, selection, default));
+        Assert.Equal(before, ex.Commands.Count);
+    }
+
+    [Fact]
+    public void Missed_reads_break_the_graph_and_do_not_bias_statistics()
+    {
+        var history = new SensorHistory(Priority.High);
+        ScanRow Rpm(double n) => new("7E8", "Snapshot", "Engine speed", $"{n} rpm") { Number = n };
+        history.Append(0, Rpm(800));
+        history.Append(100, new("7E8", "Coverage", "010C", "No response", ReadingState.NoData));
+        Assert.True(history.Stale(100));
+        history.Append(200, Rpm(1000));
+        Assert.Equal(2, history.Count);
+        Assert.Equal(800, history.Minimum);
+        Assert.Equal(1000, history.Maximum);
+        Assert.Equal(900, history.Mean);
+        Assert.True(double.IsNaN(history.Points.ElementAt(1).Value));
+        Assert.False(history.Stale(200));
+        Assert.True(history.Stale(500));
+        history.Append(600, Rpm(0));
+        Assert.True(double.IsNaN(history.Points.ElementAt(3).Value));
+        Assert.Equal(0, history.Minimum);
+        history.ResetStatistics();
+        Assert.Equal(0, history.Count);
+        Assert.Equal(5, history.Points.Count);
+        history.Append(61000, Rpm(1200));
+        Assert.Equal(1200, history.Mean);
+        Assert.Single(history.Points);
+    }
+
+    [Fact]
+    public void Clock_driven_polling_obeys_priorities_and_never_repeats_static_queries()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Healthy);
+        var scan = ex.Scan(CancellationToken.None);
+        var plan = new Dictionary<SensorId, Priority>
+        {
+            [new("7E8", 12)] = Priority.High,
+            [new("7E8", 4)] = Priority.Medium,
+            [new("7E8", 5)] = Priority.Low
+        };
+        var live = ex.StartMonitoring(scan, plan, CancellationToken.None);
+        int initial = ex.Commands.Count;
+        var readings = new List<ScanRow>();
+        for (long ms = 0; ms < 1000; ms += 10)
+            live.Poll(ms, readings.Add, CancellationToken.None);
+        var writes = ex.Commands.Skip(initial).ToArray();
+        Assert.Equal(10, writes.Count(f => f == "010C"));
+        Assert.Equal(5, writes.Count(f => f == "0104"));
+        Assert.Single(writes, f => f == "0105");
+        Assert.Equal(16, writes.Length);
+        Assert.Equal(16, readings.Count);
+        Assert.All(readings, r => Assert.True(plan.ContainsKey(r.Sensor!)));
+    }
+
+    [Fact]
+    public void Snapshot_exposes_unrounded_live_values_by_module_and_pid()
+    {
+        using var ex = new SimulatedAdapter(Scenario.Misfire);
+        var scan = ex.Scan(CancellationToken.None);
+        var speed = Assert.Single(scan.Sensors, row => row.Sensor == new SensorId("7E8", 0x0C));
+        Assert.Equal(750, speed.Number);
+        Assert.Equal("rpm", speed.Unit);
+        var load = Assert.Single(scan.Sensors, row => row.Sensor!.Pid == 4);
+        Assert.Equal(20.7843137, load.Number!.Value, 6);
+        Assert.DoesNotContain(scan.Sensors, row => row.Section != "Snapshot");
+    }
+}

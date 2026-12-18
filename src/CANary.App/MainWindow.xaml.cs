@@ -12,6 +12,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model;
+        model.ScanChanged += Live.LoadScan;
         model.Exchanges.CollectionChanged += (_, _) =>
         {
             if (model.Exchanges.Count > 0) Log.ScrollIntoView(model.Exchanges.Last());
@@ -36,7 +37,13 @@ public partial class MainWindow : Window
     private void RefreshPorts(object sender, RoutedEventArgs e) => SetOptions();
 
     private void SelectSection(object sender, RoutedEventArgs e)
-        => model.View((string)((RadioButton)sender).Content);
+    {
+        if (!IsInitialized) return;
+        bool live = sender == LiveTab;
+        Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
+        ScanGrid.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        if (!live) model.View((string)((RadioButton)sender).Content);
+    }
 
     private void SetOptions()
     {

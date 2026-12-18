@@ -96,14 +96,17 @@ public abstract partial class Adapter
                 if (pid == 2 && service == "02") continue;
                 var targets = Supporting(32 - offset);
                 if (targets.Length == 0) continue;
-                foreach (var (module, data) in Read(Request(pid), targets, add, token))
+                void Failure(ScanRow error) => add(service == "01" && targets.Contains(error.Module)
+                    && error.State != ReadingState.Unsupported ? error with { Sensor = new(error.Module, pid) } : error);
+                foreach (var (module, data) in Read(Request(pid), targets, Failure, token))
                 {
                     if (service == "09") add(Measurements.VehicleInfo(module, pid, data));
                     else if (service == "06")
                     {
                         foreach (var test in Measurements.Tests(module, pid, data)) add(test);
                     }
-                    else add(Measurements.Decode(module, frames?[module] ?? "Snapshot", pid, data));
+                    else if (frames != null) add(Measurements.Decode(module, frames[module], pid, data));
+                    else add(Measurements.Sample(module, pid, data));
                 }
             }
             expected = Supporting(0);
@@ -121,10 +124,10 @@ public abstract partial class Adapter
     }
 
     private IEnumerable<(string Module, byte[] Data)> Read(string command, IEnumerable<string> expected,
-        Action<ScanRow> add, CancellationToken token)
+        Action<ScanRow> add, CancellationToken token, bool retry = true)
     {
         var lines = Ask(command, token);
-        if (lines is ["NO DATA"]) lines = Ask(command, token);
+        if (retry && lines is ["NO DATA"]) lines = Ask(command, token);
         var header = Convert.FromHexString(command);
         var replies = CanFrames.Decode(lines, header[0]);
         header[0] += 0x40;

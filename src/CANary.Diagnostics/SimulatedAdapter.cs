@@ -1,16 +1,33 @@
 namespace CANary.Diagnostics;
 
-public enum Scenario { Healthy, Misfire, Partial, Interrupted, WrongAdapter, NoResponse, BadFrame, Unplugged, Slow }
+public enum Scenario { Healthy, Misfire, Partial, Interrupted, WrongAdapter, NoResponse, BadFrame, Unplugged, Slow, Dropout }
 
 public sealed class SimulatedAdapter(Scenario scenario) : Adapter
 {
     private readonly List<string> commands = [];
+    private readonly Dictionary<string, int> counts = [];
     public IReadOnlyList<string> Commands => commands;
 
     protected override string Transfer(string frame, int timeoutMs, CancellationToken token)
     {
         string command = frame.TrimEnd('\r');
+        if (commands.Count == 512) commands.RemoveRange(0, 256);
         commands.Add(command);
+        int tick = counts.GetValueOrDefault(command);
+        counts[command] = tick + 1;
+        if (tick > 0)
+        {
+            if (scenario == Scenario.Dropout && command == "010C" && tick % 40 is >= 20 and <= 22)
+                return "NO DATA";
+            int rpm = (int)(1480 + 470 * Math.Sin(tick / 12.0) + 100 * Math.Sin(tick / 3.0));
+            switch (command)
+            {
+                case "010C": return $"7E8 04 41 0C {rpm * 4:X4}";
+                case "010D": return $"7E8 03 41 0D {(int)(45 + 17 * Math.Sin(tick / 12.0)):X2}";
+                case "0104": return $"7E8 03 41 04 {(int)(85 + 35 * Math.Sin(tick / 6.0)):X2}";
+                case "0105": return $"7E8 03 41 05 {130 + (tick / 4 % 4):X2}";
+            }
+        }
         if (scenario == Scenario.Slow && command == "0100")
         {
             token.WaitHandle.WaitOne(2500);
