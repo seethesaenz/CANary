@@ -7,8 +7,9 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
     private readonly List<string> commands = [];
     public IReadOnlyList<string> Commands => commands;
 
-    protected override string Transfer(string command, int timeoutMs, CancellationToken token)
+    protected override string Transfer(string frame, int timeoutMs, CancellationToken token)
     {
+        string command = frame.TrimEnd('\r');
         commands.Add(command);
         if (scenario == Scenario.Slow && command == "0100")
         {

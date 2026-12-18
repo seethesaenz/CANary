@@ -82,7 +82,11 @@
                 <StackPanel>
                     <TextBlock Text="Adapter exchange" FontWeight="SemiBold" FontSize="21"/>
                     <TextBlock Text="Current connection only" Foreground="{StaticResource Muted}" Margin="0,2,0,12"/>
-                    <ListBox Name="Log" ItemsSource="{Binding Exchanges}" Background="#0C151B" BorderThickness="0" Padding="8" Foreground="#C8E2E8" FontFamily="Consolas" FontSize="14" Height="225" AutomationProperties.Name="Commands and replies"/>
+                    <ListBox Name="Log" ItemsSource="{Binding Exchanges}" Background="#0C151B" BorderThickness="0" Padding="8" Foreground="#C8E2E8" FontFamily="Consolas" FontSize="14" Height="225" AutomationProperties.Name="Commands and replies" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate><TextBlock Text="{Binding}" TextWrapping="Wrap"/></DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
                 </StackPanel>
             </Border>
         </Grid>

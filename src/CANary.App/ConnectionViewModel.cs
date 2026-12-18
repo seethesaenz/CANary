@@ -9,15 +9,14 @@ namespace CANary.App;
 public sealed class ConnectionViewModel : INotifyPropertyChanged
 {
     private object? selection;
-    private bool hardware;
+    private bool hardware => selection is not Scenario;
     private CancellationTokenSource? pending;
-    private Adapter? connected;
 
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<string> Exchanges { get; } = [];
-    public bool Idle => pending == null && connected == null;
+    public bool Idle => pending == null;
     public bool CanAct => selection != null && pending?.IsCancellationRequested != true;
-    public string ActionLabel => Idle ? "Connect" : pending != null ? "Cancel" : "Disconnect";
+    public string ActionLabel => Idle ? "Connect" : "Cancel";
     public string SourceLabel => hardware ? "USB    /    115200 BAUD" : "SIMULATOR    /    SYNTHETIC DATA";
     public string Heading => hardware ? "OBDLink EX" : "2015 Ford F-150";
     public string Subtitle => hardware
@@ -37,47 +36,54 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new(null));
     }
 
-    public void Select(bool usb, object? option)
+    public void Select(object? option)
     {
-        hardware = usb;
+        if (!Idle) return;
         selection = option;
         Exchanges.Clear();
         Device = Responders = "Not checked";
-        Show("Ready to connect", usb ? "Choose the EX port. If missing, check the USB cable and FTDI driver."
+        Show("Ready to connect", hardware ? "Choose the EX port. If missing, check the USB cable and FTDI driver."
             : "Choose a scenario and connect to try the read-only handshake.");
     }
 
     public async Task ConnectAsync()
     {
         if (!Idle || selection == null) return;
-        Select(hardware, selection);
+        Select(selection);
         using var cancellation = new CancellationTokenSource();
         pending = cancellation;
-        Adapter adapter = selection is Scenario scenario
-            ? new SimulatedAdapter(scenario) : new SerialAdapter((string)selection);
-        var progress = new Progress<Action>(action =>
+        IProgress<Action> progress = new Progress<Action>(action =>
         {
             if (pending == cancellation && !cancellation.IsCancellationRequested) action();
-        });
-        void Post(Action action) => ((IProgress<Action>)progress).Report(action);
-        adapter.Exchange += (command, response) => Post(() => Exchanges.Add($"{command,-7} {response}"));
-        adapter.Progress += stage => Post(() =>
-        {
-            if (stage == Stage.AdapterConnected) Show("Adapter connected", "Configuring the EX.");
-            if (stage == Stage.WaitingForVehicle) Show("Waiting for vehicle", "Checking for a supported CAN reply.");
         });
         Show("Identifying adapter", "Checking EX identity and firmware.");
         try
         {
-            var result = await Task.Run(() => adapter.Connect(cancellation.Token));
+            var result = await Task.Run(() =>
+            {
+                using Adapter adapter = selection switch
+                {
+                    Scenario scenario => new SimulatedAdapter(scenario),
+                    ExPort port when ExPort.Discover().Any(p => p.Id == port.Id && p.Name == port.Name)
+                        => new SerialAdapter(port.Name),
+                    _ => throw new IOException("Port changed. Refresh the device list.")
+                };
+                adapter.Exchange += (command, response) => progress.Report(() => Exchanges.Add($"{command,-7} {response}"));
+                adapter.Progress += stage => progress.Report(() =>
+                {
+                    if (stage == Stage.AdapterConnected) Show("Adapter connected", "Configuring the EX.");
+                    if (stage == Stage.WaitingForVehicle) Show("Waiting for vehicle", "Checking for a supported CAN reply.");
+                });
+                return adapter.Connect(cancellation.Token);
+            });
             cancellation.Token.ThrowIfCancellationRequested();
-            connected = adapter;
+            if (selection is ExPort port) port.Remember();
             Device = result.Adapter + "  ·  " + result.Firmware;
             Responders = string.Join("   /   ", result.Responders);
-            Show(result.Partial ? "Partial response" : "Connected",
-                result.Partial ? "At least one reply was incomplete. Coverage is unknown."
-                    : "Supported parameters received. This connection check does not read fault codes.",
-                result.Partial ? "#FFC170" : "#57E5BC");
+            Show(result.HasInvalidReplies ? "Partial response" : "Check complete",
+                result.HasInvalidReplies ? "Unrecognized or incomplete response. Coverage is unknown."
+                    : "Supported parameters received. Connection closed after this read-only check.",
+                result.HasInvalidReplies ? "#FFC170" : "#57E5BC");
         }
         catch (OperationCanceledException)
         {
@@ -92,7 +98,6 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         finally
         {
             pending = null;
-            if (connected == null) adapter.Dispose();
             PropertyChanged?.Invoke(this, new(null));
         }
     }
@@ -103,10 +108,6 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             pending.Cancel();
             Show("Disconnecting", "Stopping the connection check.");
-            return;
         }
-        connected?.Dispose();
-        connected = null;
-        Show("Disconnected", "Last check shown. Connect to refresh.");
     }
 }

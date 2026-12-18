@@ -13,9 +13,11 @@ dotnet run --no-restore --project src/CANary.App
 
 Select **Simulator** and click **Connect**. Healthy shows two synthetic CAN responders. Partial preserves one valid responder. Try WrongAdapter, NoResponse, BadFrame, Unplugged and Slow to exercise failures and cancellation.
 
-For an actual connection, install the [EX driver](https://www.obdlink.com/support/ex/) and follow the manufacturer's setup instructions. Close other scan tools. Choose **OBDLink EX**, select the EX's COM port and click **Connect**. The app sends identification commands to the selected port, so verify it belongs to the EX. Only a verified adapter receives configuration and the supported-parameters request. The screen shows the last handshake. Disconnect to release the port before retrying.
+For an actual connection, install the [EX driver](https://www.obdlink.com/support/ex/) and follow the manufacturer's setup instructions. Close other scan tools. At launch CANary looks for active FTDI ports. It automatically checks a sole candidate only if Windows labels it as an EX or a previous check succeeded for that device. CANary remembers a hash of the last device instance under `HKCU\Software\CANary`.
 
-This build targets factory 115200 baud and ISO 15765 CAN responses. It has not been verified against a physical adapter. Automatic discovery, reconnection and full diagnostic scans are outside this initial connection check.
+For a generic FTDI label or multiple adapters, choose **OBDLink EX**, verify the EX's COM port in Device Manager and click **Connect**. Only a verified adapter receives setup commands and the supported-parameters request. Cancel stops a pending check. Each check releases the port when it finishes.
+
+This build targets the Windows FTSER2K driver, factory 115200 baud and ISO 15765 CAN responses. It has not been verified against a physical adapter. Persistent connections, automatic recovery and full diagnostic scans are outside this initial connection check.
 
 ## Test
 

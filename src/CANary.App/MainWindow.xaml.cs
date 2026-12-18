@@ -17,6 +17,14 @@ public partial class MainWindow : Window
             if (model.Exchanges.Count > 0) Log.ScrollIntoView(model.Exchanges.Last());
         };
         SetOptions();
+        Loaded += async (_, _) =>
+        {
+            var ports = ExPort.Discover();
+            if (ports.Count == 0) return;
+            Usb.IsChecked = true;
+            if (Options.Items.Count == 1 && Options.SelectedItem is ExPort { Recognized: true })
+                await model.ConnectAsync();
+        };
         Closed += (_, _) => model.Disconnect();
     }
 
@@ -31,13 +39,22 @@ public partial class MainWindow : Window
     {
         bool hardware = Usb.IsChecked == true;
         Refresh.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
-        Options.ItemsSource = hardware ? SerialAdapter.AvailablePorts() : Enum.GetValues<Scenario>();
-        Options.SelectedIndex = hardware ? -1 : 0;
+        if (hardware)
+        {
+            var ports = ExPort.Discover();
+            Options.ItemsSource = ports;
+            Options.SelectedItem = ports.Count == 1 ? ports[0] : ports.FirstOrDefault(p => p.LastUsed);
+        }
+        else
+        {
+            Options.ItemsSource = Enum.GetValues<Scenario>();
+            Options.SelectedIndex = 0;
+        }
         SelectOption();
     }
 
     private void SelectOption(object? sender = null, SelectionChangedEventArgs? e = null)
-        => model.Select(Usb.IsChecked == true, Options.SelectedItem);
+        => model.Select(Options.SelectedItem);
 
     private async void RunAction(object sender, RoutedEventArgs e)
     {

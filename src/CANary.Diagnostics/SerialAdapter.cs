@@ -10,14 +10,7 @@ public sealed class SerialAdapter(string portName) : Adapter
 
     public static string[] AvailablePorts() => SerialPort.GetPortNames().Order().ToArray();
 
-    public static string Frame(string command) => command switch
-    {
-        "STDI" or "STI" or "ATWS" or "ATE0" or "ATL0" or "ATS1" or "ATH1" or
-        "ATCAF1" or "ATM0" or "ATSP0" or "0100" => command + "\r",
-        _ => throw new ArgumentException("Command outside the read-only allowlist.", nameof(command))
-    };
-
-    protected override string Transfer(string command, int timeoutMs, CancellationToken token)
+    protected override string Transfer(string frame, int timeoutMs, CancellationToken token)
     {
         if (!port.IsOpen)
         {
@@ -25,7 +18,7 @@ public sealed class SerialAdapter(string portName) : Adapter
             port.DiscardInBuffer();
         }
         token.ThrowIfCancellationRequested();
-        port.Write(Frame(command));
+        port.Write(frame);
         var response = new StringBuilder();
         var clock = Stopwatch.StartNew();
         while (clock.ElapsedMilliseconds < timeoutMs)
@@ -39,7 +32,8 @@ public sealed class SerialAdapter(string portName) : Adapter
                 throw new IOException("Invalid adapter response. Reconnect the EX.");
             response.Append((char)b);
         }
-        throw new TimeoutException($"No prompt after {command}. Check the adapter and reconnect.");
+        port.Close();
+        throw new TimeoutException("No prompt from adapter. Check the USB cable and retry.");
     }
 
     public override void Dispose() => port.Dispose();
