@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="../CANary.Core/CANary.Core.csproj" />
+    <PackageReference Include="System.IO.Ports" Version="10.0.16" />
+  </ItemGroup>
+</Project>
