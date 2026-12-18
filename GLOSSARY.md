@@ -48,3 +48,12 @@ A measurement CANary can reproduce and match to an independent reference for the
 
 **Module explorer**:
 A view of vehicle systems grouped by function, showing each module's identity, diagnostic coverage, fault records, readings and raw responses.
+
+**Vehicle profile**:
+The local history of one vehicle, identified by VIN or selected manually. A **sensor profile** describes what to monitor.
+
+**Event marker**:
+A timestamp the owner flags during **live monitoring** to revisit a moment and its preceding readings.
+
+**CANary session file**:
+A private, portable backup of a saved scan or **recording** that CANary can reopen offline. It includes original diagnostic responses and may contain vehicle identifiers.
