@@ -27,3 +27,15 @@ An interval in a **recording** when communication was lost and no new readings w
 
 **Partial connection**:
 The vehicle is responding, but one or more expected modules failed to respond. Results from responding modules remain usable.
+
+**Standard scan**:
+A one-time **read-only scan** of supported **standard OBD-II** data, including an initial reading of each supported live parameter from each responding module.
+
+**Live monitoring**:
+Repeated sampling of vehicle readings started by the owner. A **recording** saves those readings for later review.
+
+**Sensor profile**:
+A reusable selection of readings and their sampling priorities for **live monitoring**.
+
+**Stale reading**:
+A previously valid reading that has missed its expected update. Its timestamp tells the owner when it was last valid.
