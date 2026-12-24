@@ -8,6 +8,7 @@ public abstract partial class Adapter : IDisposable
 {
     public event Action<Stage>? Progress;
     public event Action<string, string>? Exchange;
+    public event Action<Exchange>? Traffic;
 
     protected abstract string Transfer(string frame, int timeoutMs, CancellationToken token);
     public abstract void Dispose();
@@ -24,16 +25,19 @@ public abstract partial class Adapter : IDisposable
     {
         token.ThrowIfCancellationRequested();
         string response;
+        var sent = DateTimeOffset.UtcNow;
         try
         {
             int timeout = command == "0100" ? 15000 : command[0] == '0' ? 2000 : 3000;
             response = Transfer(Frame(command), timeout, token);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
+            Traffic?.Invoke(new(sent,DateTimeOffset.UtcNow,command,e.Message,true));
             Exchange?.Invoke(command, $"Failed · {e.Message}");
             throw;
         }
+        Traffic?.Invoke(new(sent,DateTimeOffset.UtcNow,command,response,false));
         var lines = response.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(line => line != command).ToArray();
         Exchange?.Invoke(command, string.Join(" · ", lines));

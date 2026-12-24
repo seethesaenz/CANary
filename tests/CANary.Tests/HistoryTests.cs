@@ -1,0 +1,120 @@
+using CANary.Core;
+using CANary.Storage;
+
+namespace CANary.Tests;
+
+public class HistoryTests : IDisposable
+{
+    [Fact]
+    public void Consistent_half_second_rpm_samples_do_not_create_false_dropouts()
+    {
+        var history = new SensorHistory(Priority.High);
+        for (int i=0; i<10; i++) history.Append(500*i,Rpm(850));
+        Assert.False(history.Stale(4900));
+        Assert.True(history.Stale(5500));
+        Assert.Equal(10,history.Points.Count);
+        history.Append(5600,Rpm(900));
+        Assert.Contains(history.Points,p=>double.IsNaN(p.Value));
+    }
+
+    [Fact]
+    public void Later_decoder_keeps_original_hex_and_decodes_signed_pressure()
+    {
+        var old = new ScanRow("7E8","Idle","PID 54","FDCA",ReadingState.Undecoded){Sensor=new("7E8",0x54)};
+        var now = CANary.Diagnostics.Adapter.Reinterpret(old);
+        Assert.Equal(-566,now!.Number);
+        Assert.Equal("Pa",now.Unit);
+        Assert.Equal("FDCA",old.Value);
+        Assert.Equal(ReadingState.Undecoded,old.State);
+    }
+
+    [Fact]
+    public void Failed_recheck_cannot_resolve_a_fault_and_gaps_do_not_bias_ranges()
+    {
+        ScanResult Scan(params ScanRow[] rows) => new(new("","",new() { ["7E8"]=0 },[]),rows,null);
+        var scan = Scan(new ScanRow("7E8","Fault codes","Stored","P0457",FaultCode:"P0457"));
+        var missing = Scan(new ScanRow("7E8","Fault codes","Stored","No data",ReadingState.NoData));
+        Assert.Contains("Unknown",Review.Compare(scan,missing));
+        Assert.Contains("No longer detected",Review.Compare(scan,Scan(new ScanRow("7E8","Fault codes","Stored","No codes"))));
+        var session = new Session(new(Truck,"Recording",DateTimeOffset.Now,400),
+            [new(50,Rpm(800)),new(100,Event:"gap_start"),new(200,Event:"gap_end"),new(250,Rpm(1000)),new(350,Rpm(0))]);
+        var series = new Review(session);
+        var range = series.Range(new("7E8",12),0,200);
+        Assert.Equal(900,range.Where(p=>double.IsFinite(p.Value)).Average(p=>p.Value));
+        Assert.True(double.IsNaN(range[1].Value));
+        Assert.Equal(0,range[0].Ms);
+    }
+
+    [Fact]
+    public void Private_backup_roundtrips_but_shared_exports_remove_private_fields()
+    {
+        var raw = new Exchange(DateTimeOffset.Now, DateTimeOffset.Now,"010C","secret",false);
+        var session = new Session(new(Truck,"Recording",DateTimeOffset.Now,200),
+            [new(0,Rpm(800)), new(1,Raw:raw), new(100,Event:"note",Note:"secret"), new(110,Event:"gap_start"),
+             new(180,Event:"gap_end"),new(200,Rpm(1000))]);
+        var file = Path.Combine(dir,"trip.canary");
+        SessionFile.Write(file,session);
+        var reopened = SessionFile.Open(file);
+        Assert.Equal(session.Items,reopened.Items);
+        foreach(var exported in new[]{Share.Csv(reopened),Share.Json(reopened)})
+        {
+            Assert.DoesNotContain("secret",exported);
+            Assert.DoesNotContain("Private truck",exported);
+            Assert.Contains("800",exported);
+            Assert.Contains("gap_start",exported);
+        }
+        using(var zip=System.IO.Compression.ZipFile.Open(file,System.IO.Compression.ZipArchiveMode.Update))
+            zip.CreateEntry("../unsafe");
+        Assert.Throws<InvalidDataException>(()=>SessionFile.Open(file));
+    }
+
+    [Fact]
+    public void Idle_csv_preserves_original_state_and_pairs_only_the_matching_evaluation()
+    {
+        var file = Path.Combine(dir, "F150-idle-20261218-124108.csv");
+        File.WriteAllText(file, """
+            "ms","module","pid","state","Measurement","Value","display"
+            "82","7E8","06","Valid","Short trim B1 (%)","-4.6875","-4.69%"
+            "385","7E8","54","Undecoded","EVAP pressure (Pa)","51","0033"
+            """);
+        File.WriteAllText(file.Replace("idle","evaluation").Replace(".csv",".md"), "Saved P144C");
+        var session = IdleFile.Open(file);
+        Assert.Equal("Saved P144C",session.Report);
+        Assert.Equal(-4.6875,session.Items[0].Row!.Number);
+        Assert.Equal(385,session.Items[1].Ms);
+        Assert.Equal("0033",session.Items[1].Row!.Value);
+        Assert.Equal("Pa",session.Items[1].Row!.Unit);
+        Assert.Equal(ReadingState.Undecoded,session.Items[1].Row!.State);
+    }
+
+    private readonly string dir = Directory.CreateTempSubdirectory().FullName;
+    public void Dispose() => Directory.Delete(dir, true);
+    private static readonly Vehicle Truck = new("manual:1", "Private truck");
+    private static ScanRow Rpm(double n) => new("7E8","Snapshot","Engine speed",$"{n} rpm")
+        { Sensor = new("7E8",12), Number = n, Unit = "rpm" };
+
+    [Theory]
+    [InlineData(90, 61)]
+    [InlineData(20, 21)]
+    public void Marker_and_recording_keep_one_copy_of_the_available_minute(int seconds, int count)
+    {
+        var db = new History(dir);
+        var recorder = new Recorder(db, Truck);
+        for (int i=0; i<=seconds; i++) recorder.Add(new(i*1000, Rpm(i)));
+        long now = seconds * 1000;
+        recorder.Mark(now);
+        Assert.False(recorder.Active);
+        var clip = db.Open(db.List().Single().Id);
+        Assert.Equal(count, clip.Items.Count(i => i.Row != null));
+        Assert.Equal(0, clip.Items.First().Ms);
+        Assert.Equal("marker", clip.Items.Last().Event);
+        recorder.Start(now);
+        recorder.Mark(now);
+        recorder.Add(new(now+100, Rpm(123)));
+        var recovered = new History(dir).Open(db.List().First().Id);
+        Assert.True(recovered.Info.Incomplete);
+        Assert.Equal(count+1, recovered.Items.Count(i => i.Row != null));
+        recorder.Stop(now+200);
+        Assert.False(db.List().First().Incomplete);
+    }
+}

@@ -8,4 +8,7 @@
     <PackageReference Include="ScottPlot.WPF" Version="5.1.59" />
     <ProjectReference Include="../CANary.Diagnostics/CANary.Diagnostics.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\CANary.Storage\CANary.Storage.csproj" />
+  </ItemGroup>
 </Project>

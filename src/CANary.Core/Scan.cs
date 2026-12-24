@@ -16,7 +16,7 @@ public enum Priority { High = 100, Medium = 200, Low = 1000 }
 public record ScanRow(string Module, string Section, string Name, string Value,
     ReadingState State = ReadingState.Valid, string? FaultCode = null, string? FrameTrigger = null)
 {
-    public DateTimeOffset Received { get; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset Received { get; init; } = DateTimeOffset.UtcNow;
     public SensorId? Sensor { get; init; }
     public bool HasSample => State is ReadingState.Valid or ReadingState.Undecoded;
     public double? Number { get; init; }

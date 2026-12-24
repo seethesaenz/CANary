@@ -1,6 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using CANary.Diagnostics;
+using CANary.Core;
+using System.Windows.Input;
+using Microsoft.VisualBasic;
 
 namespace CANary.App;
 
@@ -12,6 +15,11 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         DataContext = model;
+        model.ChooseVehicle = ChooseVehicle;
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key == Key.F8 && !e.IsRepeat && model.CanRecord) { model.Record(true); e.Handled = true; }
+        };
         model.ScanChanged += Live.LoadScan;
         model.Exchanges.CollectionChanged += (_, _) =>
         {
@@ -20,14 +28,42 @@ public partial class MainWindow : Window
         SetOptions();
         Loaded += async (_, _) =>
         {
+            var args = Environment.GetCommandLineArgs().Skip(1).ToArray();
+            if (args.Length > 0)
+            {
+                var file = args.FirstOrDefault(a=>!a.StartsWith('-'));
+                new HistoryWindow(file) { Owner=this }.Show();
+                return;
+            }
             var ports = ExPort.Discover();
             if (ports.Count == 0) return;
             Usb.IsChecked = true;
             if (Options.Items.Count == 1 && Options.SelectedItem is ExPort { Recognized: true })
                 await model.ConnectAsync();
         };
-        Closed += (_, _) => model.Disconnect();
+        Closing += async (_, e) =>
+        {
+            if (model.Idle) return;
+            e.Cancel = true;
+            if (!model.CanAct) return;
+            model.Disconnect();
+            while (!model.Idle) await Task.Delay(50);
+            Close();
+        };
     }
+
+    private static Vehicle? ChooseVehicle(List<Vehicle> vehicles)
+    {
+        string choice = Interaction.InputBox("No unique VIN. Enter a new vehicle name or the number of a saved vehicle. Cancel skips saving.\n" +
+            string.Join("\n", vehicles.Select((v,i)=>$"{i+1}. {v.Name}")), "Identify vehicle").Trim();
+        if (choice=="") return null;
+        if (int.TryParse(choice,out int n) && n>0 && n<=vehicles.Count) return vehicles[n-1];
+        return new("manual:"+Guid.NewGuid(),choice);
+    }
+
+    private void HistoryClick(object sender, RoutedEventArgs e) => new HistoryWindow { Owner=this }.Show();
+
+    private void RecordClick(object sender, RoutedEventArgs e) => model.Record(sender==Marker);
 
     private void ChangeMode(object sender, RoutedEventArgs e)
     {

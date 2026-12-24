@@ -63,6 +63,7 @@ internal static class Measurements
             (0x02, [var a, var b]) => Value("Freeze frame trigger", CodeId(a, b)),
             (0x01 or 0x41, [var a, var b, var c, var d]) =>
                 Value("Readiness", Readiness(pid, a, b, c, d)),
+            (0x03, [2, 0]) => Value("Fuel system", "Closed loop · oxygen sensor feedback"),
             (0x04, [var a]) => Numeric("Engine load", 100.0 * a / 255, "%", "F1"),
             (0x05, [var a]) => Numeric("Coolant", a - 40, "°C"),
             (>= 6 and <= 9, [var a]) => Numeric(
@@ -74,6 +75,10 @@ internal static class Measurements
             (0x0F, [var a]) => Numeric("Intake air", a - 40, "°C"),
             (0x10, [var a, var b]) => Numeric("Air flow", (256 * a + b) / 100.0, "g/s", "F2"),
             (0x11, [var a]) => Numeric("Throttle", 100.0 * a / 255, "%", "F1"),
+            (0x2E, [var a]) => Numeric("Commanded purge", 100.0 * a / 255, "%", "F1"),
+            (0x33, [var a]) => Numeric("Barometric pressure", a, "kPa"),
+            (0x54, [_, _]) => Numeric("EVAP vapor pressure", System.Buffers.Binary.BinaryPrimitives.ReadInt16BigEndian(data), "Pa"),
+            (0x2E or 0x33 or 0x54, _) => new(module, section, name, "Invalid length", ReadingState.Invalid),
             (0x2F, [var a]) => Numeric("Fuel level", 100.0 * a / 255, "%", "F1"),
             (0x42, [var a, var b]) => Numeric("Module voltage", (256 * a + b) / 1000.0, "V", "F3"),
             (0x01 or 0x02 or 0x04 or 0x05 or >= 6 and <= 9 or 0x0B or 0x0C or 0x0D or 0x0F or 0x10 or 0x11 or 0x2F or 0x41 or 0x42, _) or (_, []) =>

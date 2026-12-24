@@ -1,6 +1,6 @@
 # CANary
 
-A read-only Windows diagnostic tool for the OBDLink EX. This v0.3 build scans standard OBD-II over CAN and supports user-started live monitoring. It cannot clear codes, change vehicle settings or run active tests.
+A read-only Windows diagnostic tool for the OBDLink EX. This v0.4 build scans standard OBD-II over CAN and supports user-started live monitoring. It cannot clear codes, change vehicle settings or run active tests.
 
 ## Run on Windows 11 x64
 
@@ -29,13 +29,21 @@ Select **Dropout**, click **Scan**, then open **Live data** and click **Start mo
 - Graphs show up to 60 seconds of elapsed time. Drag to pan, scroll to zoom and enable **Follow time** to resume tracking. Change display units globally or per sensor. **Reset stats** starts a new range for min, max, mean and count without clearing the graphs.
 - On unexpected connection loss CANary tries to reconnect for up to 30 seconds. Automatic resume requires matching VIN data. Check the vehicle and scan again if identity cannot be verified. **Stop monitoring** cancels recovery.
 
-Results live in memory. Switching modes, choosing a different scenario or starting another scan clears them.
+## History, playback and sharing
+
+CANary saves complete and partial scans automatically under **%LOCALAPPDATA%\\CANary\\canary.db**. This private database contains VINs and diagnostic responses. Matching VINs share a history. Simulator sessions stay separate. If identity is uncertain, choose or create a vehicle when prompted. Rename vehicles or delete individual sessions in History.
+
+- During live monitoring, **Record** includes up to the preceding 60 seconds. **Mark event** or **F8** saves a clip when idle and adds a marker while recording. Stopping monitoring releases the buffer. Unfinished recordings reopen as incomplete.
+- Select **History** to review sessions. Choose sensors, play at 0.25–4× speed, scrub or zoom to a range in seconds. Statistics follow the selected range. Set a baseline before opening another session to compare scans or overlay readings by elapsed time.
+- **Open file** accepts private .canary backups and paired F150-idle-YYYYMMDD-HHMMSS.csv / F150-evaluation-YYYYMMDD-HHMMSS.md files. Keep the pair together. The reader preserves the original evaluation as text and plots numeric CSV values, including measurements decoded separately during the original evaluation. The timestamp in the filename identifies the evaluation. It may differ from the exact time the idle run began. These files lack original adapter exchanges.
+- Opening a file is temporary. Use **Save to history** for a separate local copy. Launch with `--offline` or a file path to skip automatic USB discovery.
+- CSV and JSON sharing omit identifiers, absolute times, private notes, reports and raw responses. **Private backup** and **Sensitive JSON** can include all of these. Only a .canary backup can reopen as a complete session. Keep these files private.
 
 For an actual connection, install the [EX driver](https://www.obdlink.com/support/ex/) and follow the manufacturer's setup instructions. Close other scan tools. At launch CANary looks for active FTDI ports. It automatically checks a sole candidate only if Windows labels it as an EX or a previous check succeeded for that device. CANary remembers a hash of the last device instance under `HKCU\Software\CANary`.
 
 For a generic FTDI label or multiple adapters, choose **OBDLink EX**, verify the EX's COM port in Device Manager and click **Scan**. After verifying the adapter, CANary requests supported parameters, then reads standard diagnostic services. Cancel stops a pending scan. Each scan releases the port when it finishes.
 
-This build targets the Windows FTSER2K driver, factory 115200 baud and ISO 15765 CAN responses. It has not been verified against a physical adapter. Saved history, recording and Ford-specific requests belong to later milestones.
+This build targets the Windows FTSER2K driver, factory 115200 baud and ISO 15765 CAN responses. The diagnostic library has been exercised on a 2015 F-150 with an EX. Ford-specific requests belong to a later milestone.
 
 ## Test
 

@@ -17,4 +17,8 @@
     <Using Include="Xunit" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\CANary.Storage\CANary.Storage.csproj" />
+  </ItemGroup>
+
 </Project>

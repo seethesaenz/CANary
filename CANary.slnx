@@ -3,6 +3,7 @@
     <Project Path="src/CANary.App/CANary.App.csproj" />
     <Project Path="src/CANary.Core/CANary.Core.csproj" />
     <Project Path="src/CANary.Diagnostics/CANary.Diagnostics.csproj" />
+    <Project Path="src/CANary.Storage/CANary.Storage.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/CANary.Tests/CANary.Tests.csproj" />

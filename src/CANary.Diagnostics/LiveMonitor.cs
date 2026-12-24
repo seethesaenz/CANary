@@ -58,8 +58,8 @@ public abstract partial class Adapter
                 {
                     foreach (var id in choices.Keys)
                         receive(new(id.Module, "Live", "Gap", e.Message, ReadingState.NoData) { Sensor = id });
-                    if (!scan.Vins.Any()) throw new InvalidOperationException("VIN unknown. Check vehicle and scan again.");
                     recovering(true);
+                    if (!scan.Vins.Any()) throw new InvalidOperationException("VIN unknown. Check vehicle and scan again.");
                     deadline.CancelAfter(TimeSpan.FromSeconds(30));
                     retrying = true;
                 }

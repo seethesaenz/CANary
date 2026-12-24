@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows.Data;
+using CANary.Storage;
 using CANary.Core;
 using CANary.Diagnostics;
 
@@ -11,6 +12,55 @@ namespace CANary.App;
 public sealed class ConnectionViewModel : INotifyPropertyChanged
 {
     private object? selection;
+    private Vehicle? vehicle;
+    private Recorder? recorder;
+    private bool gap;
+    public string SaveStatus { get; private set; } = "";
+    public string RecordLabel => recorder?.Active == true ? "Stop recording" : "Record";
+    public bool CanRecord => recorder != null && CanAct;
+    public Func<List<Vehicle>,Vehicle?>? ChooseVehicle { get; set; }
+
+    private void Save(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException
+            or System.Text.Json.JsonException or InvalidDataException)
+        {
+            recorder = null;
+            SaveStatus = "Saving stopped · " + ex.Message;
+            PropertyChanged?.Invoke(this, new(null));
+        }
+    }
+
+    private void SaveScan(ScanResult result, DateTimeOffset started, List<Entry> traffic)
+    {
+        long duration = (long)(DateTimeOffset.UtcNow-started).TotalMilliseconds;
+        var db = history;
+        var vins = result.Vins.Select(v=>v.Value).Distinct().ToArray();
+        string? key = !hardware ? "simulator" : vins.Length == 1 ? "vin:" + vins[0] : null;
+        var profiles = db.List().Select(s=>s.Vehicle).DistinctBy(v=>v.Key).ToList();
+        vehicle = key == null ? ChooseVehicle?.Invoke(profiles.Where(v=>v.Key!="simulator").ToList())
+            : profiles.Find(v=>v.Key==key) ?? new Vehicle(key, hardware ? "VIN ending " + vins[0][^6..] : "Simulator");
+        if (vehicle == null) { SaveStatus = "No vehicle selected · scan in memory only"; return; }
+        db.Save(new(new(vehicle,"Scan",started,duration,result.Partial),traffic,result));
+        SaveStatus = $"Saved · {vehicle.Name}    {db.Usage()}";
+    }
+
+    public void Record(bool marker)
+    {
+        if (!CanRecord || recorder == null) return;
+        Save(() =>
+        {
+            long now = Elapsed.ElapsedMilliseconds;
+            if (marker) recorder.Mark(now);
+            else if (recorder.Active) recorder.Stop(now,gap);
+            else recorder.Start(now);
+            SaveStatus = (recorder.Active ? "● Recording" : "Saved") +
+                (marker ? $"   ·   Event at {now/1000d:F1} s" : "") + "   ·   " + history.Usage();
+            PropertyChanged?.Invoke(this,new(null));
+        });
+    }
+
     private bool hardware => selection is not Scenario;
     private CancellationTokenSource? pending;
     public ScanResult? Scan { get; private set; }
@@ -25,8 +75,11 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     public string Summary { get; private set; } = "Not scanned";
     public string Guidance { get; private set; } = "";
 
-    public ConnectionViewModel()
+    private readonly History history;
+
+    public ConnectionViewModel(History? storage = null)
     {
+        history = storage ?? History.Local;
         Results = new ListCollectionView(rows);
         View("Fault codes");
     }
@@ -81,6 +134,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     {
         if (!Idle) return;
         selection = option;
+        vehicle = null;
+        SaveStatus = "";
         Scan = null;
         ScanChanged?.Invoke(null);
         Exchanges.Clear();
@@ -109,12 +164,15 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             if (pending == cancellation) action();
         });
+        var started = DateTimeOffset.UtcNow;
+        List<Entry> traffic = [];
         Show("Identifying adapter", "Checking EX identity and firmware.");
         try
         {
             var result = await Task.Run(() =>
             {
                 using Adapter adapter = OpenAdapter();
+                adapter.Traffic += raw => traffic.Add(new(Math.Max(0,(long)(raw.Received-started).TotalMilliseconds), Raw:raw));
                 adapter.Exchange += (command, response) =>
                 {
                     var entry = $"{DateTimeOffset.Now:HH:mm:ss.fff}  {command,-7} {response}";
@@ -131,6 +189,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             });
             if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
             Scan = result;
+            Save(() => SaveScan(result,started,traffic));
             ScanChanged?.Invoke(result);
             Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
             Responders = string.Join("   /   ", result.Connection.Responders.Union(
@@ -174,22 +233,44 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         pending = cancel;
         Monitoring = true;
         Elapsed.Restart();
+        gap = false;
+        if (vehicle != null) recorder = new Recorder(history,vehicle);
         Show("Connecting for live data", "Checking adapter and vehicle identity…");
         IProgress<Action> updates = new Progress<Action>(action =>
         {
             if (pending == cancel && !cancel.IsCancellationRequested) action();
         });
+        void Capture(Entry entry)
+        {
+            if (recorder != null) Save(() => recorder.Add(entry));
+        }
+        Adapter OpenLive()
+        {
+            var adapter = OpenAdapter();
+            adapter.Traffic += raw =>
+            {
+                var item = new Entry(Elapsed.ElapsedMilliseconds,Raw:raw);
+                updates.Report(() => Capture(item));
+            };
+            return adapter;
+        }
         try
         {
-            await Task.Run(() => Adapter.Monitor(OpenAdapter, scan, choices, row =>
+            await Task.Run(() => Adapter.Monitor(OpenLive, scan, choices, row =>
             {
                 long ms = Elapsed.ElapsedMilliseconds;
-                updates.Report(() => receive(ms, row));
-            }, recovering => updates.Report(() =>
+                updates.Report(() => { Capture(new(ms,row)); receive(ms,row); });
+            }, recovering =>
             {
-                if (recovering) Show("Reconnecting", "Checking the same adapter and VIN for up to 30 seconds…");
-                else Show("Live monitoring", $"{choices.Count} readings selected · {SourceLabel} · Last 60 seconds in memory", "#57E5BC");
-            }), cancel.Token));
+                long ms = Elapsed.ElapsedMilliseconds;
+                updates.Report(() =>
+                {
+                    if (gap != recovering) Capture(new(ms,Event:recovering ? "gap_start" : "gap_end"));
+                    gap = recovering;
+                    if (recovering) Show("Reconnecting", "Checking the same adapter and VIN for up to 30 seconds…");
+                    else Show("Live monitoring", $"{choices.Count} readings selected · {SourceLabel} · Last 60 seconds in memory", "#57E5BC");
+                });
+            }, cancel.Token));
         }
         catch (OperationCanceledException)
         {
@@ -203,6 +284,13 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         finally
         {
             Elapsed.Stop();
+            if (recorder?.Active == true) Save(() =>
+            {
+                bool interrupted = gap || !cancel.IsCancellationRequested;
+                recorder.Stop(Elapsed.ElapsedMilliseconds,interrupted);
+                SaveStatus = interrupted ? "Saved · incomplete recording" : "Recording saved";
+            });
+            recorder = null;
             pending = null;
             Monitoring = false;
             PropertyChanged?.Invoke(this, new(null));

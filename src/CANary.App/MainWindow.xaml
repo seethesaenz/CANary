@@ -43,7 +43,8 @@
  <DockPanel>
     <Border DockPanel.Dock="Top" Background="#142128" Padding="36,16">
         <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Text="v0.3    /    READ ONLY" VerticalAlignment="Center" Style="{StaticResource Label}"/>
+            <TextBlock DockPanel.Dock="Right" Text="v0.4    /    READ ONLY" VerticalAlignment="Center" Style="{StaticResource Label}"/>
+            <Button DockPanel.Dock="Right" Content="History" Click="HistoryClick" Background="#324249" Foreground="White" Margin="0,0,18,0"/>
             <Path Fill="#FFDC38" VerticalAlignment="Center" Data="M1 5L19 12Q22 0 32 6L39 12L33 14Q31 30 17 29L3 36L10 23Z M6 11L24 17L15 21Z M26 10A2 2 0 1 1 30 10A2 2 0 1 1 26 10Z"/>
             <TextBlock Text="CANary" FontWeight="Bold" FontSize="25" Margin="10,0"/>
         </DockPanel>
@@ -66,6 +67,18 @@
                 <TextBlock Text="{Binding Detail}" TextWrapping="Wrap" Margin="0,4,0,0"/>
             </StackPanel>
         </Border>
+        <WrapPanel Margin="0,10,0,0">
+            <WrapPanel.Style>
+                <Style TargetType="WrapPanel">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Monitoring}" Value="False"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </WrapPanel.Style>
+            <Button Name="RecordButton" Content="{Binding RecordLabel}" Click="RecordClick" IsEnabled="{Binding CanRecord}"/>
+            <Button Name="Marker" Content="Mark event   F8" Margin="10,0" Click="RecordClick" IsEnabled="{Binding CanRecord}" Background="#57E5BC"/>
+        </WrapPanel>
+        <TextBlock Text="{Binding SaveStatus}" Foreground="#FFDB39" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
         <WrapPanel Margin="0,16,0,14">
             <WrapPanel.Resources>
                 <Style TargetType="RadioButton">

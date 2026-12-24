@@ -7,6 +7,15 @@ public abstract partial class Adapter
 {
     public event Action<ScanRow>? Reading;
 
+    public static ScanRow? Reinterpret(ScanRow original)
+    {
+        if (original.State != ReadingState.Undecoded || original.Sensor is not {} sensor ||
+            original.Value.Length is 0 or > 8192 || original.Value.Length % 2 != 0 || !original.Value.All(Uri.IsHexDigit))
+            return null;
+        var row = Measurements.Sample(sensor.Module, sensor.Pid, Convert.FromHexString(original.Value));
+        return row.State == ReadingState.Valid ? row with { Received = original.Received } : null;
+    }
+
     public ScanResult Scan(CancellationToken token)
     {
         var connection = Connect(token);
