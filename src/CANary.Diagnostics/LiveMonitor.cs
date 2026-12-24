@@ -5,7 +5,7 @@ namespace CANary.Diagnostics;
 public abstract partial class Adapter
 {
     public static void Monitor(Func<Adapter> open, ScanResult scan, IReadOnlyDictionary<SensorId, Priority> choices,
-        Action<ScanRow> receive, Action<bool> recovering, CancellationToken token)
+        Action<ScanRow> receive, Action<bool> recovering, CancellationToken token, Action<Exchange>? traffic = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -16,6 +16,9 @@ public abstract partial class Adapter
             try
             {
                 using var adapter = open();
+                // Quarantine identification replies until the vehicle matches the scan.
+                List<Exchange> probes = [];
+                adapter.Traffic += probes.Add;
                 if (live == null)
                 {
                     live = adapter.StartMonitoring(scan, choices, deadline.Token);
@@ -25,6 +28,12 @@ public abstract partial class Adapter
                 {
                     adapter.Verify(scan, choices, deadline.Token);
                     live.Reconnect(adapter, clock.ElapsedMilliseconds);
+                }
+                adapter.Traffic -= probes.Add;
+                if (traffic != null)
+                {
+                    foreach (var probe in probes) traffic(probe);
+                    adapter.Traffic += traffic;
                 }
                 deadline.Token.ThrowIfCancellationRequested();
                 long last = clock.ElapsedMilliseconds;

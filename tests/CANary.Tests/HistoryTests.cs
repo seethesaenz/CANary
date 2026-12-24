@@ -6,6 +6,91 @@ namespace CANary.Tests;
 public class HistoryTests : IDisposable
 {
     [Fact]
+    public void Failed_database_append_preserves_committed_data_and_ends_recording()
+    {
+        var db = new History(dir);
+        var recorder = new Recorder(db,Truck);
+        recorder.Start(0);
+        recorder.Add(new(100,Rpm(800)));
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
+            $"Data Source={Path.Combine(dir,"canary.db")};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "CREATE TRIGGER fail BEFORE INSERT ON entries BEGIN SELECT RAISE(ABORT,'disk full'); END;";
+            command.ExecuteNonQuery();
+        }
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(()=>recorder.Add(new(200,Rpm(900))));
+        Assert.False(recorder.Active);
+        var reopened = db.Open(db.List().Single().Id);
+        Assert.True(reopened.Info.Incomplete);
+        Assert.Equal(800, Assert.Single(reopened.Items).Row!.Number);
+    }
+
+    [Fact]
+    public void Profiles_stay_separate_and_renaming_survives_recording_completion()
+    {
+        var db = new History(dir);
+        var recorder = new Recorder(db,Truck);
+        recorder.Start(0);
+        db.Rename(Truck with {Name="New name"});
+        recorder.Stop(100);
+        recorder.Start(200);
+        recorder.Stop(300);
+        new Recorder(db,new Vehicle("simulator","Sim")).Mark(10);
+        Assert.Equal(2,db.List().Count(i=>i.Vehicle.Name=="New name"));
+        Assert.Equal("Sim",db.List().First().Vehicle.Name);
+    }
+
+    [Fact]
+    public void Unverified_vehicle_traffic_never_reaches_a_recording()
+    {
+        using var sim = new CANary.Diagnostics.SimulatedAdapter(CANary.Diagnostics.Scenario.Healthy);
+        var scan=sim.Scan(default);
+        var other=scan with { Rows=scan.Rows.Select(r=>r.Name=="VIN"?r with { Value="1TEST123456789013" }:r).ToArray() };
+        var traffic=new List<Exchange>();
+        var plan=new Dictionary<SensorId,Priority>{{new("7E8",12),Priority.High}};
+        using var token = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        Assert.Throws<InvalidOperationException>(()=>CANary.Diagnostics.Adapter.Monitor(
+            ()=>new CANary.Diagnostics.SimulatedAdapter(CANary.Diagnostics.Scenario.Healthy),
+            other,plan,_=>{},_=>{},token.Token,traffic.Add));
+        Assert.Empty(traffic);
+    }
+
+    [Fact]
+    public void Replay_a_scan_and_share_structured_results_without_the_vin()
+    {
+        using var adapter = new CANary.Diagnostics.SimulatedAdapter(CANary.Diagnostics.Scenario.Misfire);
+        var start = DateTimeOffset.UtcNow;
+        var scan = adapter.Scan(default);
+        var session = new Session(new(Truck,"Scan",start,1000),[],scan);
+        var path = Path.Combine(dir,"scan.canary");
+        SessionFile.Write(path,session);
+        var reopened = SessionFile.Open(path);
+        Assert.Equal(scan.Vins.Single().Value,reopened.Scan!.Vins.Single().Value);
+        Assert.Equal(750,Assert.Single(new Review(reopened).Range(new("7E8",12),0,1000)).Value);
+        string json = Share.Json(reopened);
+        Assert.DoesNotContain(scan.Vins.Single().Value,json);
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        Assert.Contains(doc.RootElement.GetProperty("Coverage").EnumerateArray(),
+            item=>item.GetProperty("trigger").GetString()=="P0302");
+        Assert.Contains("7E8,010C,750,rpm,valid",Share.Csv(reopened));
+    }
+
+    [Fact]
+    public void Damaged_private_backup_cannot_silently_drop_all_samples()
+    {
+        var path = Path.Combine(dir,"backup.canary");
+        SessionFile.Write(path,new(new(Truck,"Recording",DateTimeOffset.Now,10),[new(1,Rpm(800))]));
+        using(var zip=System.IO.Compression.ZipFile.Open(path,System.IO.Compression.ZipArchiveMode.Update))
+        {
+            zip.GetEntry("readings.ndjson")!.Delete();
+            zip.CreateEntry("readings.ndjson");
+        }
+        Assert.Throws<InvalidDataException>(()=>SessionFile.Open(path));
+    }
+
+    [Fact]
     public void Consistent_half_second_rpm_samples_do_not_create_false_dropouts()
     {
         var history = new SensorHistory(Priority.High);

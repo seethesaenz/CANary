@@ -17,6 +17,7 @@ public record ScanRow(string Module, string Section, string Name, string Value,
     ReadingState State = ReadingState.Valid, string? FaultCode = null, string? FrameTrigger = null)
 {
     public DateTimeOffset Received { get; init; } = DateTimeOffset.UtcNow;
+    public int? FramePid { get; init; }
     public SensorId? Sensor { get; init; }
     public bool HasSample => State is ReadingState.Valid or ReadingState.Undecoded;
     public double? Number { get; init; }

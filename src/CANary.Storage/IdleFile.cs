@@ -43,7 +43,7 @@ public static class IdleFile
                     number = n;
                 }
                 items.Add(new(ms, new(module, "Idle", label.Split(" (")[0], display, status)
-                    { Sensor = new(module,code), Number = number, Unit = unit, Received = DateTimeOffset.UnixEpoch.AddMilliseconds(ms) }));
+                    { Sensor = new(module,code), Number = number, Unit = unit, Received = DateTimeOffset.MinValue }));
             }
         }
         return new(new(new("file:" + Guid.NewGuid(), "F-150"), "Idle evaluation", started,

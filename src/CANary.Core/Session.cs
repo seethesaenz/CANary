@@ -12,4 +12,9 @@ public record SessionInfo(Vehicle Vehicle, string Kind, DateTimeOffset Started, 
     public override string ToString() => $"{Started.LocalDateTime:g}   {Kind}   ·   {Vehicle.Name}" +
         (Incomplete ? "   ·   Incomplete" : "");
 }
-public record Session(SessionInfo Info, List<Entry> Items, ScanResult? Scan = null, string? Report = null);
+public record Session(SessionInfo Info, List<Entry> Items, ScanResult? Scan = null, string? Report = null)
+{
+    public IEnumerable<Entry> Timeline => Scan == null ? Items :
+        Scan.Sensors.Select(row=>new Entry(Math.Max(0,(long)(row.Received-Info.Started).TotalMilliseconds),row))
+            .Concat(Items.Where(i=>i.Event!=null)).OrderBy(i=>i.Ms);
+}

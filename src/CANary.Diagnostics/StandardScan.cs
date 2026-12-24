@@ -43,8 +43,8 @@ public abstract partial class Adapter
                 else
                 {
                     string code = Measurements.CodeId(data[0], data[1]);
-                    frames[module] = $"Freeze frame 0 · {code}";
-                    Add(new(module, frames[module], "Trigger", code, FrameTrigger: code));
+                    frames[module] = code;
+                    Add(new(module, $"Freeze frame 0 · {code}", "Trigger", code, FrameTrigger: code));
                 }
             }
             if (frames.Count > 0) Sample("02", frames.Keys, Add, token, frames: frames);
@@ -52,7 +52,7 @@ public abstract partial class Adapter
             Sample("09", connection.Responders, Add, token);
             Sample("06", connection.Responders, Add, token);
         }
-        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException)
+        catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             interruption = e is OperationCanceledException ? "Scan cancelled. Earlier results preserved." : e.Message;
             Add(new("EX", "Coverage", "Scan interrupted", interruption, ReadingState.Invalid));
@@ -114,7 +114,9 @@ public abstract partial class Adapter
                     {
                         foreach (var test in Measurements.Tests(module, pid, data)) add(test);
                     }
-                    else if (frames != null) add(Measurements.Decode(module, frames[module], pid, data));
+                    else if (frames != null)
+                        add(Measurements.Decode(module, $"Freeze frame 0 · {frames[module]}", pid, data)
+                            with { FramePid=pid, FrameTrigger=frames[module] });
                     else add(Measurements.Sample(module, pid, data));
                 }
             }

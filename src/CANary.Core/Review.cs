@@ -3,16 +3,16 @@ namespace CANary.Core;
 public sealed class Review(Session session)
 {
     public Session Session => session;
-    public long Origin { get; } = session.Items.FirstOrDefault(i=>i.Row != null)?.Ms ?? 0;
+    public long Origin { get; } = session.Timeline.FirstOrDefault(i=>i.Row != null)?.Ms ?? 0;
     public long Duration => Math.Max(0,session.Info.Duration-Origin);
-    public Dictionary<SensorId, ScanRow> Sensors { get; } = session.Items.Where(i=>i.Row?.Sensor!=null)
+    public Dictionary<SensorId, ScanRow> Sensors { get; } = session.Timeline.Where(i=>i.Row?.Sensor!=null)
         .GroupBy(i=>i.Row!.Sensor!).ToDictionary(g=>g.Key,g=>g.Select(i=>i.Row!).FirstOrDefault(r=>r.Number!=null) ?? g.First().Row!);
 
     public List<(long Ms,double Value)> Range(SensorId sensor, long start, long end, string? target = null)
     {
         List<(long,double)> points = [];
         bool gap = false;
-        foreach (var item in session.Items)
+        foreach (var item in session.Timeline)
         {
             long ms = item.Ms-Origin;
             if (ms>end) break;
@@ -26,11 +26,7 @@ public sealed class Review(Session session)
             double value = row.HasSample ? row.Number ?? double.NaN : double.NaN;
             if (double.IsFinite(value) && target!=null && row.Unit!=target)
             {
-                var direct = DisplayUnit.For(row.Unit,true);
-                var reverse = DisplayUnit.For(target,true);
-                if (direct.Label==target) value=direct.Convert(value);
-                else if (reverse.Label==row.Unit) value=(value-reverse.Offset)/reverse.Scale;
-                else throw new InvalidDataException("Incompatible units");
+                value=DisplayUnit.ConvertBetween(value,row.Unit,target);
             }
             points.Add((ms,value));
         }

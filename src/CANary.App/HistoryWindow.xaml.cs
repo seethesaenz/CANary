@@ -92,7 +92,7 @@ public partial class HistoryWindow : Window
         Tools.IsEnabled = true;
         var events = session.Items.Where(i=>i.Event!=null).ToList();
         string gaps = events.LastOrDefault(i=>i.Event is "gap_start" or "gap_end")?.Event=="gap_start" ? "   ·   Open gap" : "";
-        Summary.Text = $"{session.Info.Duration/1000d:0.###} s   ·   {session.Items.Count(i=>i.Row!=null)} samples   ·   " +
+        Summary.Text = $"{session.Info.Duration/1000d:0.###} s   ·   {session.Timeline.Count(i=>i.Row!=null)} samples   ·   " +
             $"{session.Items.Count(i=>i.Raw!=null)} exchanges   ·   Decoder {session.Info.Decoder}{gaps}";
         var text = new StringBuilder();
         if (baseline!=null)
@@ -145,7 +145,9 @@ public partial class HistoryWindow : Window
     {
         var session = review!.Session;
         var vehicle = session.Info.Vehicle;
-        var copy = session with {Info=session.Info with { Vehicle=vehicle with {Key="import:"+Guid.NewGuid()} }};
+        string key = vehicle.Key == "simulator" || vehicle.Key.StartsWith("vin:",StringComparison.Ordinal)
+            ? vehicle.Key : "import:"+Guid.NewGuid();
+        var copy = session with {Info=session.Info with { Vehicle=vehicle with {Key=key} }};
         long id = db.Save(copy);
         Reload();
         ShowSession(db.Open(id));
@@ -235,7 +237,7 @@ public partial class HistoryWindow : Window
     private void Zoom(object? sender=null,RoutedEventArgs? e=null)
     {
         if (!double.TryParse(From.Text,out double a) || !double.TryParse(To.Text,out double b)
-            || !(a>=0 && b>a && b*1000<=Math.Max(1,review!.Duration)+0.0001))
+            || !(a>=0 && Math.Round(b*1000)>Math.Round(a*1000) && b*1000<=Math.Max(1,review!.Duration)+0.0001))
         { Notice.Text="Choose a range within this recording."; return; }
         Pause();
         Seek.Minimum=Math.Round(a*1000);

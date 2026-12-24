@@ -20,6 +20,8 @@ public sealed class History(string directory)
     private SqliteConnection Connect()
     {
         Directory.CreateDirectory(directory);
+        Directory.CreateDirectory(Path.Combine(directory,"Backups"));
+        Directory.CreateDirectory(Path.Combine(directory,"Logs"));
         var db = new SqliteConnection(new SqliteConnectionStringBuilder
             { DataSource = path, Pooling = ReferenceEquals(this,Local), ForeignKeys = true, DefaultTimeout = 2 }.ToString());
         try
@@ -86,7 +88,14 @@ public sealed class History(string directory)
         using var tx = db.BeginTransaction();
         using var cmd = db.CreateCommand();
         cmd.Transaction = tx;
-        cmd.CommandText = "INSERT INTO sessions(info,scan,report) VALUES($info,$scan,$report); SELECT last_insert_rowid()";
+        cmd.CommandText = """
+            INSERT INTO sessions(info,scan,report)
+            VALUES(json_set($info,'$.Vehicle.Name',coalesce(
+                (SELECT json_extract(info,'$.Vehicle.Name') FROM sessions
+                 WHERE json_extract(info,'$.Vehicle.Key')=json_extract($info,'$.Vehicle.Key') LIMIT 1),
+                json_extract($info,'$.Vehicle.Name'))),$scan,$report);
+            SELECT last_insert_rowid()
+            """;
         cmd.Parameters.AddWithValue("$info", JsonSerializer.Serialize(session.Info));
         cmd.Parameters.AddWithValue("$scan", JsonSerializer.Serialize(session.Scan));
         cmd.Parameters.AddWithValue("$report", (object?)session.Report ?? DBNull.Value);
@@ -119,7 +128,7 @@ public sealed class History(string directory)
     }
 
     internal void Finish(long id, SessionInfo info) =>
-        Change("UPDATE sessions SET info=$value WHERE id=$id", id, JsonSerializer.Serialize(info));
+        Change("UPDATE sessions SET info=json_set($value,'$.Vehicle.Name',json_extract(info,'$.Vehicle.Name')) WHERE id=$id", id, JsonSerializer.Serialize(info));
 
     public void Rename(Vehicle vehicle) =>
         Change("UPDATE sessions SET info=json_set(info,'$.Vehicle.Name',$value) WHERE json_extract(info,'$.Vehicle.Key')=$id",

@@ -244,19 +244,9 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             if (recorder != null) Save(() => recorder.Add(entry));
         }
-        Adapter OpenLive()
-        {
-            var adapter = OpenAdapter();
-            adapter.Traffic += raw =>
-            {
-                var item = new Entry(Elapsed.ElapsedMilliseconds,Raw:raw);
-                updates.Report(() => Capture(item));
-            };
-            return adapter;
-        }
         try
         {
-            await Task.Run(() => Adapter.Monitor(OpenLive, scan, choices, row =>
+            await Task.Run(() => Adapter.Monitor(OpenAdapter, scan, choices, row =>
             {
                 long ms = Elapsed.ElapsedMilliseconds;
                 updates.Report(() => { Capture(new(ms,row)); receive(ms,row); });
@@ -270,7 +260,11 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
                     if (recovering) Show("Reconnecting", "Checking the same adapter and VIN for up to 30 seconds…");
                     else Show("Live monitoring", $"{choices.Count} readings selected · {SourceLabel} · Last 60 seconds in memory", "#57E5BC");
                 });
-            }, cancel.Token));
+            }, cancel.Token, raw =>
+            {
+                var item = new Entry(Elapsed.ElapsedMilliseconds,Raw:raw);
+                updates.Report(() => Capture(item));
+            }));
         }
         catch (OperationCanceledException)
         {
