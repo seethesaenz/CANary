@@ -24,7 +24,7 @@ Select **Simulator**, choose **Misfire** and click **Scan**. Look for P0302 unde
 
 Choose **Simulator → Ford → Scan → Modules** to try the synthetic Ford identification scenario. Expand a module for its readings and private replies. Open a saved scan in **History → Module explorer** for the same view offline. The F-150 idle CSV contains sensor samples only and cannot supply missing module identities.
 
-On a matching 2015 F-150 4WD 2.7L VIN, the scanner checks the detected CAN protocol before requesting software IDs at selected addresses. It keeps standard results on an identification failure. Fault counts represent standard records by source and status. Unknown means the checks were incomplete or unavailable. See [Ford discovery and limitations](docs/ford-discovery.md).
+Automatic scans use standard requests only. With **OBDLink EX** selected, check **Include Ford software ID reads** before clicking **Scan** to try experimental discovery. On a matching 2015 F-150 4WD 2.7L VIN, the scanner checks the detected CAN protocol before requesting software IDs at selected addresses. It keeps standard results on an identification failure. Fault counts represent standard records by source and status. Unknown means the checks were incomplete or unavailable. See [Ford discovery and limitations](docs/ford-discovery.md).
 
 ## Live monitoring
 

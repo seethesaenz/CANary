@@ -37,8 +37,6 @@ public sealed class Review(Session session)
     {
         static HashSet<(string Module,string Name,string? FaultCode)> Codes(ScanResult scan) =>
             scan.Rows.Where(r=>r.FaultCode!=null).Select(r=>(r.Module,r.Name,r.FaultCode)).ToHashSet();
-        static HashSet<string> Modules(ScanResult scan) =>
-            scan.Connection.Responders.Concat(scan.Rows.Where(ModuleExplorer.Detected).Select(r=>r.Module)).ToHashSet();
         var before=Codes(previous);
         var after=Codes(current);
         List<string> lines = [];
@@ -49,8 +47,8 @@ public sealed class Review(Session session)
                 : checks.Count>0 && checks.All(r=>r.State==ReadingState.Valid) ? "No longer detected" : "Unknown · incomplete coverage";
             lines.Add($"{code.Module}   {code.Name}   {code.FaultCode}   {status}");
         }
-        foreach(var module in Modules(current).Except(Modules(previous))) lines.Add("New module   "+module);
-        foreach(var module in Modules(previous).Except(Modules(current))) lines.Add("Previously detected   "+module);
+        foreach(var module in current.RespondingModules().Except(previous.RespondingModules())) lines.Add("New module   "+module);
+        foreach(var module in previous.RespondingModules().Except(current.RespondingModules())) lines.Add("Previously detected   "+module);
         static IEnumerable<string> Issues(ScanResult s) => s.Rows.Where(r=>!r.HasSample)
             .Select(r=>$"{r.Module} {r.Section} {r.Name} {r.State}");
         if (previous.Partial!=current.Partial || !Issues(previous).ToHashSet().SetEquals(Issues(current))

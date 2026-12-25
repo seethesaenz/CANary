@@ -16,12 +16,13 @@ public abstract partial class Adapter
         return row.State == ReadingState.Valid ? row with { Received = original.Received } : null;
     }
 
-    public ScanResult Scan(CancellationToken token)
+    public ScanResult Scan(CancellationToken token, bool discoverFord = false)
     {
         var connection = Connect(token);
         Progress?.Invoke(Stage.Scanning);
         var rows = new List<ScanRow>();
         string? interruption = null;
+        bool identifyingFord = false;
         void Add(ScanRow row)
         {
             rows.Add(row);
@@ -51,13 +52,17 @@ public abstract partial class Adapter
             Sample("01", connection.Responders, Add, token, connection.Support);
             Sample("09", connection.Responders, Add, token);
             Sample("06", connection.Responders, Add, token);
-            if (FordVehicle.Identify(rows)?.ReferenceTruck == true && connection.Support.ContainsKey("7E8"))
-                DiscoverFord(connection, Add, token);
+            if (discoverFord && FordVehicle.Identify(rows)?.ReferenceTruck == true && connection.Support.ContainsKey("7E8"))
+            {
+                identifyingFord = true;
+                var standard = new ScanResult(connection,rows,null);
+                DiscoverFord(standard.RespondingModules().ToHashSet(), Add, token);
+            }
         }
         catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {
             interruption = e is OperationCanceledException ? "Scan cancelled. Earlier results preserved." : e.Message;
-            Add(new("EX", "Coverage", "Scan interrupted", interruption, ReadingState.Invalid));
+            Add(new("EX", identifyingFord ? FordModule.Section : "Coverage", "Scan interrupted", interruption, ReadingState.Invalid));
         }
         return new(connection, rows, interruption);
     }

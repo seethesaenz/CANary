@@ -4,7 +4,7 @@ public sealed record FordVehicle(string Description, bool ReferenceTruck)
 {
     public static FordVehicle? Identify(IEnumerable<ScanRow> rows)
     {
-        var vins = rows.Where(r => r.Section == "Vehicle" && r.Name == "VIN" && r.State == ReadingState.Valid)
+        var vins = rows.Where(r => r.IsVin)
             .Select(r => r.Value).Distinct().ToArray();
         if (vins is not [var vin] || !Valid(vin) || vin[..3] is not ("1FT" or "1FA" or "1FM" or "2FT" or "3FT"))
             return null;

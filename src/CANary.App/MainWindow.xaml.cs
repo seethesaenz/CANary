@@ -87,6 +87,8 @@ public partial class MainWindow : Window
     {
         bool hardware = Usb.IsChecked == true;
         Refresh.Visibility = hardware ? Visibility.Visible : Visibility.Collapsed;
+        FordPreview.Visibility = Refresh.Visibility;
+        FordPreview.IsChecked = false;
         if (hardware)
         {
             var ports = ExPort.Discover();
@@ -106,7 +108,7 @@ public partial class MainWindow : Window
 
     private async void RunAction(object sender, RoutedEventArgs e)
     {
-        if (model.Idle) await model.ConnectAsync();
+        if (model.Idle) await model.ConnectAsync(Usb.IsChecked == true && FordPreview.IsChecked == true);
         else model.Disconnect();
     }
 }

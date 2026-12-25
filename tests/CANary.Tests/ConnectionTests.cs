@@ -59,6 +59,13 @@ public class ConnectionTests
     }
 
     [Fact]
+    public void Unexpected_physical_address_cannot_establish_standard_connectivity()
+    {
+        using var replay = Vehicle("726 06 41 00 00 00 00 00");
+        Assert.Throws<IOException>(()=>replay.Connect(default));
+    }
+
+    [Fact]
     public void Discovery_retries_no_data_once_and_writes_exact_frames()
     {
         using var replay = Vehicle("NO DATA", "18 DA F1 10 06 41 00 BE 3E B8 13");

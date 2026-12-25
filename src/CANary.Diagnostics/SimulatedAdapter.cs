@@ -32,7 +32,7 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
             "STPR" => "33",
             "0902" when scenario == Scenario.Ford =>
                 "7E8 10 14 49 02 01 31 46 54\r7E8 21 45 57 31 45 50 31 46\r7E8 22 46 41 30 30 30 30 30",
-            "22F188" when scenario == Scenario.Ford => header switch
+            CANary.Core.FordModule.SoftwareNumber when scenario == Scenario.Ford => header switch
             {
                 "7E0" => "7E8 06 62 F1 88 01 AB 00",
                 "7E1" => "7E9 06 62 F1 88 54 43 4D",

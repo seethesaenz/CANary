@@ -61,6 +61,8 @@
             <Button Name="Refresh" Content="Refresh ports" Background="#324249" Foreground="White" Margin="8,0,0,0" Click="RefreshPorts" IsEnabled="{Binding Idle}" Visibility="Collapsed"/>
             <Button Name="Connect" Margin="14,0,0,0" Content="{Binding ActionLabel}" Click="RunAction" IsEnabled="{Binding CanAct}"/>
         </StackPanel>
+        <CheckBox Name="FordPreview" Content="Include Ford software ID reads   ·   Experimental, reference F-150 only" Foreground="#A2B6BF"
+                  Margin="0,0,0,12" IsEnabled="{Binding Idle}" Visibility="Collapsed"/>
         <Border Style="{StaticResource Panel}" Padding="18,14" Background="#1D2F37" AutomationProperties.LiveSetting="Polite">
             <StackPanel>
                 <TextBlock Text="{Binding Status}" FontSize="18" Foreground="{Binding Accent}" FontWeight="SemiBold"/>

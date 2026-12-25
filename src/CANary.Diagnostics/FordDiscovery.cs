@@ -5,35 +5,39 @@ namespace CANary.Diagnostics;
 
 public abstract partial class Adapter
 {
-    private const string SoftwareNumber = "22F188";
+    private static string[] Addressing(FordModule target) =>
+        ["ATSH"+target.Request, "ATCRA"+target.Response, "ATFCSH"+target.Request, "ATFCSD300000", "ATFCSM1"];
     private static readonly HashSet<string> FordSetup = FordModule.Targets
-        .SelectMany(m => new[] { "ATSH"+m.Request, "ATCRA"+m.Response, "ATFCSH"+m.Request })
-        .Concat(["STPR", "ATFCSD300000", "ATFCSM1", "ATFCSM0", "ATCRA", "ATSH7DF", SoftwareNumber])
+        .SelectMany(Addressing)
+        .Concat(["STPR", "ATFCSM0", "ATCRA", "ATSH7DF", FordModule.SoftwareNumber])
         .ToHashSet(StringComparer.Ordinal);
 
-    private void DiscoverFord(Connection connection, Action<ScanRow> add, CancellationToken token)
+    private void DiscoverFord(HashSet<string> responders, Action<ScanRow> add, CancellationToken token)
     {
         if (Ask("STPR",token) is not ["33"])
         {
-            add(new("EX","Coverage","Ford discovery","11-bit 500 kbit/s CAN not confirmed. No enhanced requests sent.",ReadingState.Invalid));
+            add(new("EX",FordModule.Section,"Ford discovery","11-bit 500 kbit/s CAN not confirmed. No enhanced requests sent.",ReadingState.Invalid));
             return;
         }
 
         bool Configure(string command) => Ask(command,token) is ["OK"];
         foreach (var target in FordModule.Targets)
         {
-            bool observed = connection.Support.ContainsKey(target.Response);
+            bool observed = responders.Contains(target.Response);
             if (target.Request == "7E1" && !observed) continue;
-            if (!Configure("ATSH"+target.Request) || !Configure("ATCRA"+target.Response)
-                || !Configure("ATFCSH"+target.Request) || !Configure("ATFCSD300000") || !Configure("ATFCSM1"))
+            try
             {
-                add(new(target.Response,"Ford enhanced","Software ID","Adapter rejected addressing. Discovery stopped.",ReadingState.Invalid));
-                break;
+                if (!Addressing(target).All(Configure))
+                {
+                    add(new(target.Response,FordModule.Section,"Software ID","Adapter rejected addressing. Discovery stopped.",ReadingState.Invalid));
+                    break;
+                }
+                var reply = Ask(FordModule.SoftwareNumber,token);
+                add(Identity(target,reply,observed));
             }
-            try { add(Identity(target,Ask(SoftwareNumber,token),observed)); }
             catch (Exception e) when (e is IOException or TimeoutException or UnauthorizedAccessException)
             {
-                add(new(target.Response,"Ford enhanced","Software ID · F188",e.Message,ReadingState.NoData));
+                add(new(target.Response,FordModule.Section,"Software ID · F188",e.Message,ReadingState.NoData));
                 throw;
             }
         }
@@ -46,7 +50,7 @@ public abstract partial class Adapter
     private static ScanRow Identity(FordModule target, string[] lines, bool observed)
     {
         ScanRow Result(string value, ReadingState state) =>
-            new(target.Response,"Ford enhanced","Software ID · F188",value,state);
+            new(target.Response,FordModule.Section,"Software ID · F188",value,state);
         if (lines is ["NO DATA"])
             return target.Optional && !observed ? Result("Not detected",ReadingState.NotDetected)
                 : Result("No response",ReadingState.NoData);
@@ -60,9 +64,9 @@ public abstract partial class Adapter
             return Result("Unexpected reply · "+Convert.ToHexString(data),ReadingState.Invalid);
 
         var payload = data.AsSpan(3);
-        if (payload.Length > 64 || payload.ContainsAnyExceptInRange((byte)32,(byte)126))
+        if (payload.ContainsAnyExceptInRange((byte)32,(byte)126))
             return Result(Convert.ToHexString(payload),ReadingState.Undecoded);
-        string id = Encoding.ASCII.GetString(payload).Trim();
-        return id.Length == 0 ? Result("Empty identifier",ReadingState.Invalid) : Result(id,ReadingState.Valid);
+        string id = Encoding.ASCII.GetString(payload);
+        return string.IsNullOrWhiteSpace(id) ? Result("Empty identifier",ReadingState.Invalid) : Result(id,ReadingState.Valid);
     }
 }

@@ -20,13 +20,18 @@ public record ScanRow(string Module, string Section, string Name, string Value,
     public int? FramePid { get; init; }
     public SensorId? Sensor { get; init; }
     public bool HasSample => State is ReadingState.Valid or ReadingState.Undecoded;
+    public bool IsVin => Section=="Vehicle" && Name=="VIN" && State==ReadingState.Valid;
     public double? Number { get; init; }
     public string Unit { get; init; } = "";
 }
 
 public record ScanResult(Connection Connection, IReadOnlyList<ScanRow> Rows, string? Interruption)
 {
-    public IEnumerable<ScanRow> Vins => Rows.Where(r => r.Name == "VIN" && r.State == ReadingState.Valid);
+    public IEnumerable<ScanRow> Vins => Rows.Where(r => r.IsVin);
+    public IEnumerable<string> RespondingModules() =>
+        Connection.Responders.Union(Rows.Where(ModuleExplorer.Detected).Select(r=>r.Module));
+    public bool StandardPartial => Connection.HasInvalidReplies ||
+        Rows.Any(r=>r.Section!=FordModule.Section && r.State is ReadingState.Invalid or ReadingState.NoData);
     public IEnumerable<ScanRow> Sensors => Rows.Where(r => r.Sensor != null);
     public bool Partial => Connection.HasInvalidReplies ||
         Rows.Any(r => r.State is ReadingState.Invalid or ReadingState.NoData);

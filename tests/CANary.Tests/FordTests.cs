@@ -6,7 +6,29 @@ namespace CANary.Tests;
 
 public class FordTests
 {
-    private sealed class IdentityReplay(string protocol, string reply) : Adapter
+    [Fact]
+    public void Default_scan_identifies_the_vehicle_without_experimental_transmissions()
+    {
+        using var ex = new IdentityReplay("33","NO DATA");
+        var scan = ex.Scan(default);
+        Assert.True(FordVehicle.Identify(scan.Rows)?.ReferenceTruck);
+        Assert.DoesNotContain("STPR\r",ex.Writes);
+        Assert.DoesNotContain("22F188\r",ex.Writes);
+    }
+
+    [Fact]
+    public void Late_responder_is_checked_and_addressing_loss_identifies_the_failed_target()
+    {
+        using var device = new IdentityReplay("33","NO DATA",true);
+        var scan=device.Scan(default,discoverFord:true);
+        Assert.Contains("ATSH7E1\r",device.Writes);
+        Assert.Equal("ATCRA72E\r",device.Writes.Last());
+        var body = ModuleExplorer.Build(scan,[]).Single(m=>m.Address=="72E");
+        Assert.Equal("Read failed",body.State);
+        Assert.Null(body.FaultCount);
+    }
+
+    private sealed class IdentityReplay(string protocol, string reply, bool late=false) : Adapter
     {
         public readonly List<string> Writes = [];
         protected override string Transfer(string frame,int timeoutMs,CancellationToken token)
@@ -18,7 +40,9 @@ public class FordTests
                 "STI\r" => "STN2232 v5.10.3",
                 "ATWS\r" => "ELM327 v1.4b",
                 "0100\r" => "7E8 06 41 00 00 00 00 00",
+                "03\r" when late => "7E8 04 43 01 04 57\r7E9 02 43 00",
                 "03\r" => "7E8 04 43 01 04 57",
+                "ATCRA72E\r" when late => throw new TimeoutException(),
                 "07\r" => "7E8 02 47 00",
                 "0A\r" => "7E8 02 4A 00",
                 "020200\r" => "7E8 05 42 02 00 00 00",
@@ -42,8 +66,9 @@ public class FordTests
     public void Missing_or_wrong_identity_does_not_erase_standard_codes(string protocol,string reply)
     {
         using var device = new IdentityReplay(protocol,reply);
-        var scan=device.Scan(default);
+        var scan=device.Scan(default,discoverFord:true);
         Assert.True(scan.Partial);
+        Assert.False(scan.StandardPartial);
         Assert.Contains(scan.Rows,r=>r.FaultCode=="P0457");
         Assert.DoesNotContain(scan.Rows,r=>r.Section=="Ford enhanced" && r.HasSample);
         if (protocol!="33") Assert.DoesNotContain("22F188\r",device.Writes);
@@ -71,7 +96,7 @@ public class FordTests
         using var sim = new SimulatedAdapter(Scenario.Ford);
         List<Entry> items = [];
         sim.Traffic += raw=>items.Add(new(items.Count,Raw:raw));
-        var scan = sim.Scan(default);
+        var scan = sim.Scan(default,discoverFord:true);
         var session = new Session(new(new("simulator","Simulation"),"Scan",DateTimeOffset.Now,items.Count),items,scan);
         var path = Path.GetTempFileName();
         try
@@ -95,7 +120,7 @@ public class FordTests
         using var sim = new SimulatedAdapter(Scenario.Ford);
         var raw = new List<Exchange>();
         sim.Traffic += raw.Add;
-        var scan = sim.Scan(default);
+        var scan = sim.Scan(default,discoverFord:true);
         var modules = ModuleExplorer.Build(scan,raw);
         var body = Assert.Single(modules,m=>m.Address=="72E");
         Assert.Null(body.FaultCount);
@@ -119,7 +144,7 @@ public class FordTests
     public void Ford_discovery_reads_only_software_identity_and_restores_standard_addressing()
     {
         using var ex = new SimulatedAdapter(Scenario.Ford);
-        var scan = ex.Scan(default);
+        var scan = ex.Scan(default,discoverFord:true);
         Assert.True(FordVehicle.Identify(scan.Rows)?.ReferenceTruck);
         var rows = scan.Rows.Where(r=>r.Section=="Ford enhanced").ToArray();
         Assert.Contains(rows,r=>r.Module=="72E" && r.Value=="SIM-BCM-01" && r.State==ReadingState.Valid);

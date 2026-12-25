@@ -4,6 +4,8 @@ This is an identification preview for the reference 2015 F-150 4WD 2.7L. The For
 
 ## How discovery works
 
+Physical software ID requests require the experimental checkbox on a manual USB scan. The standard VIN check and explorer are available without opting in.
+
 1. Finish the standard scan. Decode a single consistent Ford VIN locally using its check digit, truck manufacturer, model year, series, drive and engine fields. The VIN does not establish trim, options or module compatibility. See [Ford's 2015 guide](https://content.fordpro.com/content/dam/fordpro/us/en-us/pdf/fleet-vehicles/vin-lookup-and-guides/2015-vin-guide.pdf), [NHTSA's 2015 Ford records](https://static.nhtsa.gov/odi/inv/2016/INRD-RQ16001-66070P.pdf#page=4) and [49 CFR 565.15](https://www.law.cornell.edu/cfr/text/49/565.15).
 2. Require a standard 7E8 response and protocol 33. Stay on the active 11-bit 500 kbit/s CAN connection. Use fixed physical transmit, receive and flow-control addresses. See [OBDLink Family Reference and Programming Manual](https://www.scantool.net/downloads/98/stn1100-frpm.pdf) for STPR, ATSH, ATCRA and ATFC commands.
 3. Read only [UDS software number F188](https://mk4-wiki.denkdose.de/artikel/can-bus/protokolle/uds/sid_22). Require a correctly assembled reply from the matching address echoing 62 F1 88. Show printable identifiers literally. Preserve unfamiliar binary data as hex. A negative response can prove that the request is unsupported. Silence cannot. With a lost prompt the scan stops. A new connection resets the EX before any further vehicle queries.
@@ -16,7 +18,7 @@ These are candidate address labels. A response does not verify a calibration, wh
 | System | Request → reply | Condition |
 | --- | --- | --- |
 | Engine | 7E0 → 7E8 | Required standard responder |
-| Transmission candidate | 7E1 → 7E9 | Only when 7E9 answered standard discovery |
+| Transmission candidate | 7E1 → 7E9 | Only when 7E9 responded during the standard scan |
 | Body | 726 → 72E | Expected |
 | Parking aid | 736 → 73E | Optional |
 | Infotainment | 7D0 → 7D8 | Optional |

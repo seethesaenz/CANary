@@ -53,7 +53,7 @@ public static class Share
             Coverage = session.Scan?.Rows.Where(r=>r.Section!="Vehicle").Select(r=>new
             {
                 module=Module(r.Module), status=Status(r),
-                section=r.Section is "Snapshot" or "Coverage" or "Monitors" or "Fault codes" or "Ford enhanced" ? r.Section :
+                section=r.Section is "Snapshot" or "Coverage" or "Monitors" or "Fault codes" or FordModule.Section ? r.Section :
                     r.Section.StartsWith("Freeze frame") ? "Freeze frame" : "Other",
                 code=Code(r.FaultCode), trigger=Code(r.FrameTrigger), decoded=Decoded(r),
                 test=r.Section=="Monitors" && Regex.IsMatch(r.Name,@"\AMonitor [0-9A-F]{2} · Test [0-9A-F]{2}\z") ? r.Name : null,

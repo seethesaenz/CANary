@@ -157,7 +157,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         _ => throw new IOException("Port changed. Refresh the device list.")
     };
 
-    public async Task ConnectAsync()
+    public async Task ConnectAsync(bool discoverFord = false)
     {
         if (!Idle || selection == null) return;
         Select(selection);
@@ -188,7 +188,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
                     if (stage == Stage.WaitingForVehicle) Show("Waiting for vehicle", "Checking for a supported CAN reply.");
                 });
                 adapter.Reading += row => progress.Report(() => rows.Add(row));
-                return adapter.Scan(cancellation.Token);
+                return adapter.Scan(cancellation.Token, discoverFord || selection is Scenario.Ford);
             });
             if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
             Scan = result;
@@ -196,8 +196,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             Save(() => SaveScan(result,started,traffic));
             ScanChanged?.Invoke(result);
             Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
-            Responders = string.Join("   /   ", result.Connection.Responders.Union(
-                result.Rows.Where(ModuleExplorer.Detected).Select(r => r.Module)));
+            Responders = string.Join("   /   ", result.RespondingModules());
             if (rows.Count != result.Rows.Count)
             {
                 rows.Clear();
@@ -205,8 +204,10 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             }
             int count = rows.Count(r => r.FaultCode != null);
             Summary = count > 0 ? string.Join(Environment.NewLine, result.FaultSummary())
-                : result.Partial ? "Unknown · incomplete scan" : "No code records received";
-            if (result.Partial)
+                : result.StandardPartial ? "Unknown · incomplete scan" : "No standard code records received";
+            if (result.Partial && !result.StandardPartial)
+                Show("Standard scan complete · Ford discovery partial", result.Interruption ?? "Check Modules and Coverage for unanswered identification requests.", "#FFC170");
+            else if (result.Partial)
                 Show("Partial scan", result.Interruption ?? "Some expected replies failed. Check Coverage before interpreting the results.", "#FFC170");
             else
                 Show("Standard scan complete", $"{count} code records received. See Coverage for unsupported or undecoded readings.",

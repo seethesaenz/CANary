@@ -14,7 +14,7 @@ public sealed record ModuleInfo(string Address, string System, string Label, str
         $"Monitor results   {Rows.Count(r=>r.Section=="Monitors")}";
 
     public string Details => string.Join(Environment.NewLine, Rows.Select(r =>
-        $"{(r.Section=="Ford enhanced" ? "" : "Standard OBD-II   ·   ")}{r.Section}   ·   {r.Name}   ·   {r.Value}" +
+        $"{(r.Section==FordModule.Section ? "" : "Standard OBD-II   ·   ")}{r.Section}   ·   {r.Name}   ·   {r.Value}" +
         (r.State==ReadingState.Valid ? "" : $"   [{r.State}]")));
 }
 
@@ -33,7 +33,7 @@ public static class ModuleExplorer
         foreach (var id in addresses)
         {
             var rows = scan.Rows.Where(r=>r.Module==id).ToArray();
-            var enhanced = rows.FirstOrDefault(r=>r.Section=="Ford enhanced");
+            var enhanced = rows.FirstOrDefault(r=>r.Section==FordModule.Section);
             var target = ford && enhanced!=null ? FordModule.Targets.FirstOrDefault(m=>m.Response==id) : null;
             var ecu = rows.FirstOrDefault(r=>r.Name=="ECU name" && r.HasSample)?.Value;
             string identity = enhanced?.State switch
@@ -68,7 +68,7 @@ public static class ModuleExplorer
         {
             if (raw.Command.StartsWith("ATSH",StringComparison.Ordinal))
                 addressed = target!=null && raw.Command=="ATSH"+target.Request;
-            if (raw.Command=="22F188")
+            if (raw.Command==FordModule.SoftwareNumber)
             {
                 if (addressed) entries.Add($"{target!.Request} → {raw.Command}   {raw.Response.Trim()}");
                 continue;
