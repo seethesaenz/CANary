@@ -43,7 +43,7 @@
  <DockPanel>
     <Border DockPanel.Dock="Top" Background="#142128" Padding="36,16">
         <DockPanel>
-            <TextBlock DockPanel.Dock="Right" Text="v0.4    /    READ ONLY" VerticalAlignment="Center" Style="{StaticResource Label}"/>
+            <TextBlock DockPanel.Dock="Right" Text="v0.5    /    READ ONLY" VerticalAlignment="Center" Style="{StaticResource Label}"/>
             <Button DockPanel.Dock="Right" Content="History" Click="HistoryClick" Background="#324249" Foreground="White" Margin="0,0,18,0"/>
             <Path Fill="#FFDC38" VerticalAlignment="Center" Data="M1 5L19 12Q22 0 32 6L39 12L33 14Q31 30 17 29L3 36L10 23Z M6 11L24 17L15 21Z M26 10A2 2 0 1 1 30 10A2 2 0 1 1 26 10Z"/>
             <TextBlock Text="CANary" FontWeight="Bold" FontSize="25" Margin="10,0"/>
@@ -105,6 +105,7 @@
                 </Style>
             </WrapPanel.Resources>
             <RadioButton Content="Fault codes" GroupName="Section" Checked="SelectSection" IsChecked="True"/>
+            <RadioButton Name="ModuleTab" Content="Modules" GroupName="Section" Checked="SelectSection"/>
             <RadioButton Content="Freeze frame" GroupName="Section" Checked="SelectSection"/>
             <RadioButton Content="Snapshot" GroupName="Section" Checked="SelectSection"/>
             <RadioButton Name="LiveTab" Content="Live data" GroupName="Section" Checked="SelectSection"/>
@@ -113,6 +114,7 @@
             <RadioButton Content="Coverage" GroupName="Section" Checked="SelectSection"/>
         </WrapPanel>
         <app:LivePanel x:Name="Live" Visibility="Collapsed"/>
+        <app:ModulePanel x:Name="Modules" Visibility="Collapsed"/>
         <Grid Name="ScanGrid">
             <Grid.ColumnDefinitions><ColumnDefinition Width="2*"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
             <Border Style="{StaticResource Panel}">

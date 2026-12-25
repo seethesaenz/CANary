@@ -1,6 +1,6 @@
 namespace CANary.Core;
 
-public enum ReadingState { Valid, NoData, Invalid, Undecoded, Unsupported }
+public enum ReadingState { Valid, NoData, Invalid, Undecoded, Unsupported, NotDetected }
 public sealed record SensorId(string Module, int Pid)
 {
     public bool Essential => Pid is 4 or 5 or 12 or 13 or 17;

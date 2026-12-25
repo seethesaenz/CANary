@@ -38,7 +38,7 @@ public sealed class Review(Session session)
         static HashSet<(string Module,string Name,string? FaultCode)> Codes(ScanResult scan) =>
             scan.Rows.Where(r=>r.FaultCode!=null).Select(r=>(r.Module,r.Name,r.FaultCode)).ToHashSet();
         static HashSet<string> Modules(ScanResult scan) =>
-            scan.Connection.Responders.Concat(scan.Rows.Where(r=>r.Module!="EX").Select(r=>r.Module)).ToHashSet();
+            scan.Connection.Responders.Concat(scan.Rows.Where(ModuleExplorer.Detected).Select(r=>r.Module)).ToHashSet();
         var before=Codes(previous);
         var after=Codes(current);
         List<string> lines = [];

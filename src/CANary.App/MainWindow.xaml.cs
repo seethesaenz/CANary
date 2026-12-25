@@ -21,6 +21,7 @@ public partial class MainWindow : Window
             if (e.Key == Key.F8 && !e.IsRepeat && model.CanRecord) { model.Record(true); e.Handled = true; }
         };
         model.ScanChanged += Live.LoadScan;
+        model.ScanChanged += scan => Modules.Display(scan,model.Traffic);
         model.Exchanges.CollectionChanged += (_, _) =>
         {
             if (model.Exchanges.Count > 0) Log.ScrollIntoView(model.Exchanges.Last());
@@ -77,8 +78,9 @@ public partial class MainWindow : Window
         if (!IsInitialized) return;
         bool live = sender == LiveTab;
         Live.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-        ScanGrid.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
-        if (!live) model.View((string)((RadioButton)sender).Content);
+        Modules.Visibility = sender == ModuleTab ? Visibility.Visible : Visibility.Collapsed;
+        ScanGrid.Visibility = live || sender == ModuleTab ? Visibility.Collapsed : Visibility.Visible;
+        if (ScanGrid.Visibility == Visibility.Visible) model.View((string)((RadioButton)sender).Content);
     }
 
     private void SetOptions()

@@ -7,7 +7,8 @@ namespace CANary.Storage;
 public static class Share
 {
     private record Sample(long elapsed_ms,string module,string parameter,double? value,string unit,string status);
-    private static string Module(string source) => Regex.IsMatch(source,@"\A(7E[89A-F]|18DAF1[0-9A-F]{2})\z") ? source : "";
+    private static string Module(string source) => Regex.IsMatch(source,@"\A(7E[89A-F]|18DAF1[0-9A-F]{2})\z")
+        || FordModule.Targets.Any(m=>m.Response==source) ? source : "";
     private static string Unit(string unit) => unit is "rpm" or "°C" or "km/h" or "kPa" or "g/s" or "V"
         or "%" or "Pa" or "mph" or "°F" or "psi" or "lb/min" ? unit : "";
     private static string Status(ScanRow r) => r.State == ReadingState.NoData ? "no_data" : r.State.ToString().ToLowerInvariant();
@@ -52,7 +53,7 @@ public static class Share
             Coverage = session.Scan?.Rows.Where(r=>r.Section!="Vehicle").Select(r=>new
             {
                 module=Module(r.Module), status=Status(r),
-                section=r.Section is "Snapshot" or "Coverage" or "Monitors" or "Fault codes" ? r.Section :
+                section=r.Section is "Snapshot" or "Coverage" or "Monitors" or "Fault codes" or "Ford enhanced" ? r.Section :
                     r.Section.StartsWith("Freeze frame") ? "Freeze frame" : "Other",
                 code=Code(r.FaultCode), trigger=Code(r.FrameTrigger), decoded=Decoded(r),
                 test=r.Section=="Monitors" && Regex.IsMatch(r.Name,@"\AMonitor [0-9A-F]{2} · Test [0-9A-F]{2}\z") ? r.Name : null,

@@ -4,14 +4,17 @@ namespace CANary.Diagnostics;
 
 internal static class CanFrames
 {
-    public static Dictionary<string, byte[]?> Decode(string[] lines, byte service)
+    public static Dictionary<string, byte[]?> Decode(string[] lines, byte service, string? physical = null)
     {
         var groups = new Dictionary<string, List<byte[]>>();
         foreach (var line in lines)
         {
             if (line is "SEARCHING..." or "NO DATA") continue;
-            var match = Regex.Match(line.Replace(" ", ""), @"^(7E[89A-F]|18DAF1[0-9A-F]{2})(.*)$");
-            var module = match.Success ? match.Groups[1].Value : "Unknown";
+            var match = Regex.Match(line.Replace(" ", ""), @"^(18DAF1[0-9A-F]{2}|[0-9A-F]{3})(.*)$");
+            var id = match.Groups[1].Value;
+            var expected = physical != null ? id == physical : id.Length == 8 ||
+                id.Length == 3 && id.StartsWith("7E", StringComparison.Ordinal) && id[2] >= '8';
+            var module = expected ? id : "Unknown";
             var data = match.Groups[2].Value;
             if (!groups.TryGetValue(module, out var frames)) groups[module] = frames = [];
             byte[] bytes = Regex.IsMatch(data, @"^(?:[0-9A-F]{2}){2,8}$") ? Convert.FromHexString(data) : [];

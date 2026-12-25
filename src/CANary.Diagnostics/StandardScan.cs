@@ -51,6 +51,8 @@ public abstract partial class Adapter
             Sample("01", connection.Responders, Add, token, connection.Support);
             Sample("09", connection.Responders, Add, token);
             Sample("06", connection.Responders, Add, token);
+            if (FordVehicle.Identify(rows)?.ReferenceTruck == true && connection.Support.ContainsKey("7E8"))
+                DiscoverFord(connection, Add, token);
         }
         catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)
         {

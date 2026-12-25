@@ -17,6 +17,7 @@ public abstract partial class Adapter : IDisposable
     {
         "STDI" or "STI" or "ATWS" or "ATE0" or "ATL0" or "ATS1" or "ATH1" or
         "ATCAF1" or "ATM0" or "ATSP0" or "03" or "07" or "0A" => command + "\r",
+        _ when FordSetup.Contains(command) => command + "\r",
         _ when Regex.IsMatch(command, @"\A(?:0[169][0-9A-F]{2}|02[0-9A-F]{2}00)\z") => command + "\r",
         _ => throw new ArgumentException("Command outside the read-only allowlist.", nameof(command))
     };
@@ -28,7 +29,7 @@ public abstract partial class Adapter : IDisposable
         var sent = DateTimeOffset.UtcNow;
         try
         {
-            int timeout = command == "0100" ? 15000 : command[0] == '0' ? 2000 : 3000;
+            int timeout = command == "0100" ? 15000 : command[0] is '0' or '2' ? 2000 : 3000;
             response = Transfer(Frame(command), timeout, token);
         }
         catch (Exception e) when (e is IOException or TimeoutException or OperationCanceledException or InvalidOperationException or UnauthorizedAccessException)

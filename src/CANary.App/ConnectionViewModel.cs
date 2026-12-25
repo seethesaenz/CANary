@@ -64,6 +64,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     private bool hardware => selection is not Scenario;
     private CancellationTokenSource? pending;
     public ScanResult? Scan { get; private set; }
+    public IReadOnlyList<Entry> Traffic { get; private set; } = [];
     public event Action<ScanResult?>? ScanChanged;
     public bool Monitoring { get; private set; }
     public Stopwatch Elapsed { get; } = new();
@@ -112,7 +113,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     public bool CanAct => selection != null && pending?.IsCancellationRequested != true;
     public string ActionLabel => Idle ? "Scan" : Monitoring ? "Stop monitoring" : "Cancel";
     public string SourceLabel => hardware ? "USB    /    115200 BAUD" : "SIMULATOR    /    SYNTHETIC DATA";
-    public string Heading => hardware ? "OBDLink EX" : "2015 Ford F-150";
+    public string Heading => Scan != null && FordVehicle.Identify(Scan.Rows) is {} ford
+        ? ford.Description : hardware ? "OBDLink EX" : "2015 Ford F-150";
     public string Subtitle => hardware
         ? "Select the EX port to read standard codes, freeze frames and vehicle data over CAN."
         : "XLT 4WD   ·   2.7L EcoBoost   ·   Simulation runs without opening a serial port.";
@@ -137,6 +139,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         vehicle = null;
         SaveStatus = "";
         Scan = null;
+        Traffic = [];
         ScanChanged?.Invoke(null);
         Exchanges.Clear();
         rows.Clear();
@@ -189,11 +192,12 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             });
             if (selection is ExPort port && !cancellation.IsCancellationRequested) port.Remember();
             Scan = result;
+            Traffic = traffic;
             Save(() => SaveScan(result,started,traffic));
             ScanChanged?.Invoke(result);
             Device = result.Connection.Adapter + "  ·  " + result.Connection.Firmware;
             Responders = string.Join("   /   ", result.Connection.Responders.Union(
-                result.Rows.Where(r => r.State == ReadingState.Valid).Select(r => r.Module)));
+                result.Rows.Where(ModuleExplorer.Detected).Select(r => r.Module)));
             if (rows.Count != result.Rows.Count)
             {
                 rows.Clear();

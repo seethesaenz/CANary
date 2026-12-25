@@ -87,6 +87,8 @@ public partial class HistoryWindow : Window
     {
         Pause();
         review = new Review(session);
+        ModuleView.Visibility = session.Scan == null ? Visibility.Collapsed : Visibility.Visible;
+        Modules.Display(session.Scan,session.Items);
         Heading.Text = session.Info.ToString();
         Add.IsEnabled = session.Info.Id==0;
         Tools.IsEnabled = true;

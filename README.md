@@ -1,6 +1,6 @@
 # CANary
 
-A read-only Windows diagnostic tool for the OBDLink EX. This v0.4 build scans standard OBD-II over CAN and supports user-started live monitoring. It cannot clear codes, change vehicle settings or run active tests.
+A read-only Windows diagnostic tool for the OBDLink EX. This v0.5 preview adds Ford identification and a module explorer to standard OBD-II scans, monitoring and history. It cannot clear codes, change vehicle settings or run active tests.
 
 ## Run on Windows 11 x64
 
@@ -19,6 +19,12 @@ Select **Simulator**, choose **Misfire** and click **Scan**. Look for P0302 unde
 - **Monitors** reads existing test values, scaling identifiers and limits in hexadecimal. CANary does not judge pass or fail from unscaled data.
 - **Vehicle** includes the VIN, calibration details and ECU name when available. Keep this view and the adapter exchange private.
 - **Coverage** lists missing, unsupported, invalid and undecoded results. A complete scan describes standard requests only. It does not establish the health of other modules.
+
+## Module explorer
+
+Choose **Simulator → Ford → Scan → Modules** to try the synthetic Ford identification scenario. Expand a module for its readings and private replies. Open a saved scan in **History → Module explorer** for the same view offline. The F-150 idle CSV contains sensor samples only and cannot supply missing module identities.
+
+On a matching 2015 F-150 4WD 2.7L VIN, the scanner checks the detected CAN protocol before requesting software IDs at selected addresses. It keeps standard results on an identification failure. Fault counts represent standard records by source and status. Unknown means the checks were incomplete or unavailable. See [Ford discovery and limitations](docs/ford-discovery.md).
 
 ## Live monitoring
 
@@ -43,7 +49,7 @@ For an actual connection, install the [EX driver](https://www.obdlink.com/suppor
 
 For a generic FTDI label or multiple adapters, choose **OBDLink EX**, verify the EX's COM port in Device Manager and click **Scan**. After verifying the adapter, CANary requests supported parameters, then reads standard diagnostic services. Cancel stops a pending scan. Each scan releases the port when it finishes.
 
-This build targets the Windows FTSER2K driver, factory 115200 baud and ISO 15765 CAN responses. The diagnostic library has been exercised on a 2015 F-150 with an EX. Ford-specific requests belong to a later milestone.
+This build targets the Windows FTSER2K driver, factory 115200 baud and ISO 15765 CAN responses. Standard diagnostics have been exercised on a 2015 F-150 with an EX. The new Ford identification path has only been tested with simulated responses.
 
 ## Test
 

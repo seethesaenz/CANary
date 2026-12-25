@@ -1,4 +1,5 @@
 <Window x:Class="CANary.App.HistoryWindow"
+ xmlns:app="clr-namespace:CANary.App"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
  Title="CANary   •   History" Width="1230" Height="850" MinWidth="960" MinHeight="630"
@@ -105,6 +106,9 @@
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
                 <StackPanel Name="Plots"/>
+                <Expander Name="ModuleView" Header="Module explorer" Foreground="#FFDB39" Visibility="Collapsed" Margin="0,8">
+                    <app:ModulePanel x:Name="Modules"/>
+                </Expander>
                 <TextBox Name="Details" IsReadOnly="True" Background="#162127" Foreground="#D4E8EF" Padding="14" BorderThickness="0" FontFamily="Consolas" TextWrapping="Wrap" AutomationProperties.Name="Session details"/>
             </StackPanel>
         </ScrollViewer>

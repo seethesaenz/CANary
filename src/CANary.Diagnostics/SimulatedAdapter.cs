@@ -1,11 +1,12 @@
 namespace CANary.Diagnostics;
 
-public enum Scenario { Healthy, Misfire, Partial, Interrupted, WrongAdapter, NoResponse, BadFrame, Unplugged, Slow, Dropout }
+public enum Scenario { Healthy, Misfire, Partial, Interrupted, WrongAdapter, NoResponse, BadFrame, Unplugged, Slow, Dropout, Ford }
 
 public sealed class SimulatedAdapter(Scenario scenario) : Adapter
 {
     private readonly List<string> commands = [];
     private readonly Dictionary<string, int> counts = [];
+    private string header = "7DF";
     public IReadOnlyList<string> Commands => commands;
 
     protected override string Transfer(string frame, int timeoutMs, CancellationToken token)
@@ -13,6 +14,7 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
         string command = frame.TrimEnd('\r');
         if (commands.Count == 512) commands.RemoveRange(0, 256);
         commands.Add(command);
+        if (command.StartsWith("ATSH",StringComparison.Ordinal)) header = command[4..];
         int tick = counts.GetValueOrDefault(command);
         counts[command] = tick + 1;
         int rpm = (int)(1480 + 470 * Math.Sin(tick / 12.0) + 100 * Math.Sin(tick / 3.0));
@@ -27,6 +29,17 @@ public sealed class SimulatedAdapter(Scenario scenario) : Adapter
             "STDI" => "STDI\rOBDLink EX r2.7.1\r",
             "STI" => "STI\rSTN2230 v5.6.0\r",
             "ATWS" => "ELM327 v1.4b\r",
+            "STPR" => "33",
+            "0902" when scenario == Scenario.Ford =>
+                "7E8 10 14 49 02 01 31 46 54\r7E8 21 45 57 31 45 50 31 46\r7E8 22 46 41 30 30 30 30 30",
+            "22F188" when scenario == Scenario.Ford => header switch
+            {
+                "7E0" => "7E8 06 62 F1 88 01 AB 00",
+                "7E1" => "7E9 06 62 F1 88 54 43 4D",
+                "726" => "72E 10 0D 62 F1 88 53 49 4D\r72E 21 2D 42 43 4D 2D 30 31",
+                "7D0" => "7D8 03 7F 22 31",
+                _ => "NO DATA"
+            },
             "0100" when scenario == Scenario.Unplugged => throw new IOException("USB disconnected during discovery."),
             "0100" when scenario == Scenario.BadFrame => "7E8 06 41 00 BE\r",
             "0100" when scenario == Scenario.NoResponse => "NO DATA\r",
