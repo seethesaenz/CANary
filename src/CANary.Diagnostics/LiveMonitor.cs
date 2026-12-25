@@ -5,7 +5,7 @@ namespace CANary.Diagnostics;
 public abstract partial class Adapter
 {
     public static void Monitor(Func<Adapter> open, ScanResult scan, IReadOnlyDictionary<SensorId, Priority> choices,
-        Action<ScanRow> receive, Action<bool> recovering, CancellationToken token, Action<Exchange>? traffic = null)
+        Action<ScanRow> receive, Action<bool> recovering, CancellationToken token, Action<Exchange>? traffic = null, Func<int>? resumeGeneration = null)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         var clock = System.Diagnostics.Stopwatch.StartNew();
@@ -15,6 +15,7 @@ public abstract partial class Adapter
         {
             try
             {
+                int generation = resumeGeneration?.Invoke() ?? 0;
                 using var adapter = open();
                 // Quarantine identification replies until the vehicle matches the scan.
                 List<Exchange> probes = [];
@@ -39,8 +40,15 @@ public abstract partial class Adapter
                 long last = clock.ElapsedMilliseconds;
                 while (true)
                 {
+                    void CheckResume()
+                    {
+                        if (resumeGeneration!=null && generation!=resumeGeneration())
+                            throw new IOException("Windows resumed. Rechecking vehicle identity.");
+                    }
+                    CheckResume();
                     int delay = live.Poll(clock.ElapsedMilliseconds, row =>
                     {
+                        CheckResume();
                         if (row.HasSample)
                         {
                             last = clock.ElapsedMilliseconds;
@@ -121,6 +129,7 @@ public abstract partial class Adapter
         private Request? interrupted;
         internal void Reconnect(Adapter next, long now)
         {
+            foreach (var request in requests) request.Due=now;
             if (interrupted != null && requests.Length > 1) interrupted.Due = now + 5000;
             adapter = next;
         }
@@ -136,6 +145,10 @@ public abstract partial class Adapter
                 .OrderBy(r => r.Interval).ToArray();
         }
 
+        public long RequestMilliseconds { get; private set; }
+        public long SchedulingDelayMilliseconds { get; private set; }
+        private int highStreak;
+
         public int Poll(long elapsedMs, Action<ScanRow> receive, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -144,6 +157,12 @@ public abstract partial class Adapter
             if (earliest > elapsedMs) return (int)(earliest - elapsedMs);
             var next = requests.MaxBy(r => (elapsedMs - r.Due) / (double)r.Interval)!;
 
+            var overdueHigh = requests.Where(r=>r.Interval==(int)Priority.High && r.Due<=elapsedMs);
+            var overdueLower = requests.Where(r=>r.Interval!=(int)Priority.High && r.Due<=elapsedMs);
+            if (highStreak < 3 && overdueHigh.MinBy(r=>r.Due) is {} high) next=high;
+            else if (overdueLower.MinBy(r=>r.Due) is {} lower) next=lower;
+            highStreak=next.Interval==(int)Priority.High ? Math.Min(3,highStreak+1) : 0;
+            SchedulingDelayMilliseconds=elapsedMs-next.Due;
             long started = Environment.TickCount64;
             bool received = false;
             void Failure(ScanRow error)
@@ -162,8 +181,8 @@ public abstract partial class Adapter
 
             interrupted = null;
             next.Failures = received ? 0 : Math.Min(5, next.Failures + 1);
-            long duration = Environment.TickCount64 - started;
-            next.Due = elapsedMs + Math.Min(5000, Math.Max(duration * 2, next.Interval << next.Failures));
+            RequestMilliseconds = Environment.TickCount64 - started;
+            next.Due = elapsedMs + Math.Min(5000, Math.Max(RequestMilliseconds, next.Interval << next.Failures));
             return 0;
         }
     }

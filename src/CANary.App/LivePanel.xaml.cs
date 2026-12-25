@@ -57,6 +57,7 @@ public partial class LivePanel : UserControl
 
     private IEnumerable<SensorSetting> Selection()
     {
+        if (Mode.SelectedItem == EvapMode) return SensorSetting.Evap(options.Select(o=>o.Row.Sensor!));
         var selected = options.Where(o => Mode.SelectedItem == Overview ? o.Row.Sensor!.Essential
             : Mode.SelectedItem != CustomMode || o.Include.IsChecked == true);
         return selected.Select(o => new SensorSetting(o.Row.Sensor!,
@@ -76,6 +77,11 @@ public partial class LivePanel : UserControl
         Hint.Text = options.Count == 0 ? "Scan first to discover supported readings."
             : count == 0 ? "No readings selected. Choose sensors in Custom or use Comprehensive."
             : $"{count} of {options.Count} selected   ·   Time in seconds   ·   Drag to pan or scroll over a graph to zoom";
+        if (Mode.SelectedItem == EvapMode)
+        {
+            var missing=SensorSetting.EvapPids.Except(options.Select(o=>o.Row.Sensor!.Pid));
+            Hint.Text = $"EVAP · {count} supported channels. " + string.Join(" ",missing.Select(p=>$"Unavailable 01{p:X2}."));
+        }
     }
 
     private async void Begin(object sender, RoutedEventArgs e)
@@ -90,7 +96,7 @@ public partial class LivePanel : UserControl
         Charts.Children.Clear();
         charts.Clear();
         Follow.IsChecked = true;
-        foreach (var option in options)
+        foreach (var option in options.OrderBy(o=>Mode.SelectedItem==EvapMode && o.Row.Sensor!.Pid is 0x2E or 0x54 ? 0 : 1))
         {
             var id = option.Row.Sensor!;
             if (!plan.TryGetValue(id, out var priority)) continue;
@@ -109,7 +115,7 @@ public partial class LivePanel : UserControl
     {
         if (!IsVisible || DataContext is not ConnectionViewModel model) return;
         foreach (var chart in charts.Values)
-            chart.Display(model.Elapsed.ElapsedMilliseconds, Units.SelectedItem == UsUnits, Follow.IsChecked == true);
+            chart.Display(model.Elapsed.ElapsedMilliseconds, model.OutageMilliseconds, Units.SelectedItem == UsUnits, Follow.IsChecked == true);
     }
 
     private void Reset(object sender, RoutedEventArgs e)

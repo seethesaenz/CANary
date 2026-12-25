@@ -28,6 +28,21 @@ public class FordTests
         Assert.Null(body.FaultCount);
     }
 
+    [Theory]
+    [InlineData("A6 [AT]", true)]
+    [InlineData("A7 [AT]", false)]
+    [InlineData("A8 [AT]", false)]
+    [InlineData("A6", false)]
+    [InlineData("A6 [ST]", false)]
+    [InlineData("A6 [AT] extra", false)]
+    [InlineData("33\rA6 [AT]", false)]
+    public void Protocol_gate_requires_one_verified_form(string protocol, bool eligible)
+    {
+        using var device = new IdentityReplay(protocol, "NO DATA");
+        device.Scan(default, discoverFord:true);
+        Assert.Equal(eligible, device.Writes.Contains("22F188\r"));
+    }
+
     private sealed class IdentityReplay(string protocol, string reply, bool late=false) : Adapter
     {
         public readonly List<string> Writes = [];
@@ -50,6 +65,7 @@ public class FordTests
                 "0902\r" => "7E8 10 14 49 02 01 31 46 54\r7E8 21 45 57 31 45 50 31 46\r7E8 22 46 41 30 30 30 30 30",
                 "0600\r" => "7E8 06 46 00 00 00 00 00",
                 "STPR\r" => protocol,
+                "ATDPN\r" => "A6",
                 "22F188\r" when reply=="timeout" => throw new TimeoutException(),
                 "22F188\r" => reply,
                 _ => "OK"

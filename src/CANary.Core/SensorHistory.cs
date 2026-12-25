@@ -3,7 +3,7 @@ namespace CANary.Core;
 public sealed class SensorHistory(Priority priority)
 {
     private readonly Queue<(long Ms, double Value)> points = new();
-    private readonly Queue<long> arrivals = new();
+    private long successes;
     private double interval = (int)priority;
     private bool learning = true;
     public IReadOnlyCollection<(long Ms, double Value)> Points => points;
@@ -17,11 +17,7 @@ public sealed class SensorHistory(Priority priority)
     public bool Stale(long now) => LastValidMs is long last &&
         (now - last > interval * 1.5 || Latest?.HasSample != true);
 
-    public double Hertz(long now)
-    {
-        while (arrivals.TryPeek(out long ms) && now - ms >= 5000) arrivals.Dequeue();
-        return arrivals.Count / Math.Clamp(now / 1000.0, 1, 5);
-    }
+    public double Hertz(long coveredMs) => coveredMs > 0 ? successes * 1000d / coveredMs : 0;
 
     public void Append(long ms, ScanRow row)
     {
@@ -45,8 +41,7 @@ public sealed class SensorHistory(Priority priority)
         }
 
         LastValidMs = ms;
-        arrivals.Enqueue(ms);
-        Hertz(ms);
+        successes++;
         if (row.Number is not double n) return;
         points.Enqueue((ms, n));
         Minimum = Count == 0 ? n : Math.Min(Minimum, n);

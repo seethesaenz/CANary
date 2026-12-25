@@ -6,6 +6,77 @@ namespace CANary.Tests;
 public class HistoryTests : IDisposable
 {
     [Fact]
+    public void Recovery_uses_valid_sample_boundaries_in_history_backup_and_exports()
+    {
+        var recorder = new Recorder(new History(dir),Truck);
+        recorder.Start(0);
+        recorder.Add(new(280827,Rpm(800)));
+        recorder.Add(new(408934,Event:"gap_start"));
+        recorder.Add(new(413800,Event:"gap_end"));
+        recorder.Add(new(413802,Rpm(900)));
+        recorder.Stop(414000);
+        var session=new History(dir).Open(new History(dir).List().Single().Id);
+        var file=Path.Combine(dir,"gap.canary");
+        SessionFile.Write(file,session);
+        foreach (var saved in new[]{session,SessionFile.Open(file)})
+        {
+            var review=new Review(saved);
+            Assert.Equal((280827L,413802L),Assert.Single(review.Gaps));
+            Assert.Equal(281025,review.CoveredMilliseconds);
+            Assert.Equal(new[]{800d,double.NaN,900d},review.Range(new("7E8",12),0,review.Duration).Select(p=>p.Value));
+            Assert.Contains("280827,,,,,gap_start",Share.Csv(saved));
+            Assert.Contains("413802",Share.Json(saved));
+        }
+    }
+
+    [Fact]
+    public void Offline_summary_selects_nearest_matching_scans_and_reports_missing_follow_up()
+    {
+        var db=new History(dir);
+        var vehicle=new Vehicle("vin:1TEST123456789012","Truck");
+        var start=DateTimeOffset.UnixEpoch.AddDays(1);
+        var review=new Review(new(new(vehicle,"Recording",start,2000),[new(0,Rpm(700)),new(1000,Rpm(900))]));
+        using var adapter=new CANary.Diagnostics.SimulatedAdapter(CANary.Diagnostics.Scenario.Misfire);
+        var scan=adapter.Scan(default);
+        void Save(Vehicle v,int seconds,ScanResult result)=>db.Save(new(new(v,"Scan",start.AddSeconds(seconds)),[],result));
+        Save(vehicle,-60,scan);
+        Save(vehicle,-20,scan);
+        Save(Truck,5,scan);
+        var first=RecordingSummary.Build(review,db);
+        Assert.True(first.MissingFollowUp);
+        Assert.Contains(start.AddSeconds(-20).ToString("O"),first.Text);
+        Assert.DoesNotContain(start.AddSeconds(-60).ToString("O"),first.Text);
+        Assert.Contains("mean 800 rpm",first.Text);
+        Assert.Equal(first,RecordingSummary.Build(review,db));
+        Save(vehicle,5,scan);
+        var paired=RecordingSummary.Build(review,db);
+        Assert.False(paired.MissingFollowUp);
+        Assert.Contains("Recurring",paired.Text);
+        Assert.Contains("identity uncertain",RecordingSummary.Build(new(new(new(Truck,"Recording",start),[])),db).Text);
+    }
+
+    private sealed class Lease(Action release) : IDisposable { public void Dispose()=>release(); }
+
+    [Fact]
+    public void Recording_owns_one_power_request_through_recovery_and_releases_on_stop()
+    {
+        int acquired=0,released=0;
+        var recorder=new Recorder(new History(dir),Truck,()=>{
+            acquired++;
+            return new Lease(()=>released++);
+        });
+        recorder.Mark(0);
+        Assert.Equal(0,acquired);
+        recorder.Start(10);
+        recorder.Start(20);
+        recorder.Add(new(30,Event:"gap_start"));
+        Assert.Equal((1,0),(acquired,released));
+        recorder.Stop(40,true);
+        recorder.Stop(50);
+        Assert.Equal((1,1),(acquired,released));
+    }
+
+    [Fact]
     public void Failed_database_append_preserves_committed_data_and_ends_recording()
     {
         var db = new History(dir);

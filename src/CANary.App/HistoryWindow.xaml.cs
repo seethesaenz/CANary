@@ -38,8 +38,47 @@ public partial class HistoryWindow : Window
             if (Seek.Value >= Seek.Maximum) Pause();
         };
         Closed += (_,_) => Pause();
+        Loaded += (_,_) =>
+        {
+            if (Owner?.DataContext is ConnectionViewModel model) model.ScanChanged+=ScanSaved;
+        };
+        Closed += (_,_) =>
+        {
+            if (Owner?.DataContext is ConnectionViewModel model) model.ScanChanged-=ScanSaved;
+        };
         Reload();
         if (file != null) OpenFile(file);
+    }
+
+    private void ScanSaved(ScanResult? scan)
+    {
+        if (scan!=null && review?.Session.Info.Kind=="Recording") _=UpdateReport(review);
+    }
+
+    private void PrepareScan(object sender,RoutedEventArgs e)
+    {
+        Owner?.Activate();
+        MessageBox.Show(Owner ?? this,"Park the vehicle, select its adapter and click Scan.","Follow-up scan");
+    }
+
+    private int reportVersion;
+    private async Task UpdateReport(Review selected)
+    {
+        int version=++reportVersion;
+        RecordingReport.Visibility=Visibility.Visible;
+        ReportText.Text="Loading summary…";
+        FollowUp.Visibility=Visibility.Collapsed;
+        try
+        {
+            var result=await Task.Run(()=>RecordingSummary.Build(selected,db));
+            if (review!=selected || version!=reportVersion) return;
+            ReportText.Text=result.Text;
+            FollowUp.Visibility=result.MissingFollowUp ? Visibility.Visible : Visibility.Collapsed;
+        }
+        catch(Exception e)
+        {
+            if (review==selected && version==reportVersion) ReportText.Text="Summary unavailable · "+e.Message;
+        }
     }
 
     private void Try(Action action)
@@ -87,12 +126,14 @@ public partial class HistoryWindow : Window
     {
         Pause();
         review = new Review(session);
+        RecordingReport.Visibility=Visibility.Collapsed;
+        if (session.Info.Kind=="Recording") _=UpdateReport(review);
         ModuleView.Visibility = session.Scan == null ? Visibility.Collapsed : Visibility.Visible;
         Modules.Display(session.Scan,session.Items);
         Heading.Text = session.Info.ToString();
         Add.IsEnabled = session.Info.Id==0;
         Tools.IsEnabled = true;
-        var events = session.Items.Where(i=>i.Event!=null).ToList();
+        var events = session.Timeline.Where(i=>i.Event!=null).ToList();
         string gaps = events.LastOrDefault(i=>i.Event is "gap_start" or "gap_end")?.Event=="gap_start" ? "   ·   Open gap" : "";
         Summary.Text = $"{session.Info.Duration/1000d:0.###} s   ·   {session.Timeline.Count(i=>i.Row!=null)} samples   ·   " +
             $"{session.Items.Count(i=>i.Raw!=null)} exchanges   ·   Decoder {session.Info.Decoder}{gaps}";

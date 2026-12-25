@@ -9,12 +9,19 @@ public abstract partial class Adapter
         ["ATSH"+target.Request, "ATCRA"+target.Response, "ATFCSH"+target.Request, "ATFCSD300000", "ATFCSM1"];
     private static readonly HashSet<string> FordSetup = FordModule.Targets
         .SelectMany(Addressing)
-        .Concat(["STPR", "ATFCSM0", "ATCRA", "ATSH7DF", FordModule.SoftwareNumber])
+        .Concat(["STPR", "ATDPN", "ATFCSM0", "ATCRA", "ATSH7DF", FordModule.SoftwareNumber])
         .ToHashSet(StringComparer.Ordinal);
+
+    private bool ConfirmFordProtocol(CancellationToken token) => Ask("STPR",token) switch
+    {
+        ["33"] => true,
+        ["A6 [AT]"] => Ask("ATDPN",token) is ["A6"],
+        _ => false
+    };
 
     private void DiscoverFord(HashSet<string> responders, Action<ScanRow> add, CancellationToken token)
     {
-        if (Ask("STPR",token) is not ["33"])
+        if (!ConfirmFordProtocol(token))
         {
             add(new("EX",FordModule.Section,"Ford discovery","11-bit 500 kbit/s CAN not confirmed. No enhanced requests sent.",ReadingState.Invalid));
             return;
@@ -43,7 +50,7 @@ public abstract partial class Adapter
         }
 
         // Only restore after a prompt. On timeout or cancellation Scan stops and the next Connect resets the EX.
-        if (!Configure("ATFCSM0") || !Configure("ATCRA") || !Configure("ATSH7DF") || Ask("STPR",token) is not ["33"])
+        if (!Configure("ATFCSM0") || !Configure("ATCRA") || !Configure("ATSH7DF") || !ConfirmFordProtocol(token))
             throw new IOException("Standard CAN addressing could not be restored. Reconnect before continuing.");
     }
 

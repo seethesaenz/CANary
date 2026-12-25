@@ -32,14 +32,14 @@ public partial class LiveChart : UserControl
         plot.Grid.MajorLineColor = Color.FromHex("#273740");
     }
 
-    public void Display(long now, bool us, bool follow)
+    public void Display(long now, long outageMs, bool us, bool follow)
     {
         var row = History.Latest;
         if (row?.Number != null) unit = row.Unit;
         var display = DisplayUnit.For(unit, Override.SelectedItem == DefaultUnits ? us : Override.SelectedItem == UsUnits);
         string Format(double n) => display.Convert(n).ToString("0.###");
         string age = History.LastValidMs is long ms ? $"{(now - ms) / 1000.0:0.0} s ago" : "no valid sample";
-        Timing.Text = $"{History.Hertz(now):0.0} Hz   ·   {age}";
+        Timing.Text = $"{History.Hertz(now-outageMs):0.0} Hz   ·   {age}   ·   {outageMs/1000d:0.0} s outage";
         Current.Text = row == null ? "Waiting" : !row.HasSample
             ? (History.LastValidMs == null ? row.Value : $"Stale · {row.Value}") : History.Stale(now) ? "Stale" : row.Number is double n
             ? $"{Format(n)} {display.Label}" : row.State == ReadingState.Undecoded ? $"Raw · {row.Value}" : row.Value;

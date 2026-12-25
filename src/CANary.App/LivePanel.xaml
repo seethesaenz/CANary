@@ -8,6 +8,7 @@
             <ComboBox Name="Mode" Width="160" Padding="8" AutomationProperties.Name="Sensor selection" SelectionChanged="ChangeMode">
                 <ComboBoxItem Name="Overview">Overview</ComboBoxItem>
                 <ComboBoxItem Name="CustomMode">Custom</ComboBoxItem>
+                <ComboBoxItem Name="EvapMode">EVAP</ComboBoxItem>
                 <ComboBoxItem>Comprehensive</ComboBoxItem>
             </ComboBox>
             <Button Name="Start" Margin="10,0" Content="_Start monitoring" Click="Begin"/>

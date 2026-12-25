@@ -105,6 +105,12 @@
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel>
+                <Expander Name="RecordingReport" Header="Recording summary" IsExpanded="True" Foreground="White" Visibility="Collapsed">
+                    <StackPanel>
+                        <TextBox Name="ReportText" IsReadOnly="True" TextWrapping="Wrap" Padding="8" AutomationProperties.Name="Recording summary"/>
+                        <Button Name="FollowUp" Content="Prepare parked follow-up scan" Click="PrepareScan"/>
+                    </StackPanel>
+                </Expander>
                 <StackPanel Name="Plots"/>
                 <Expander Name="ModuleView" Header="Module explorer" Foreground="#FFDB39" Visibility="Collapsed" Margin="0,8">
                     <app:ModulePanel x:Name="Modules"/>

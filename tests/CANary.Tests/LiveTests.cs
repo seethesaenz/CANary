@@ -6,6 +6,23 @@ namespace CANary.Tests;
 public class LiveTests
 {
     [Fact]
+    public void Evap_uses_only_available_sources_and_prioritizes_the_primary_pair()
+    {
+        var all=SensorSetting.EvapPids.Select(pid=>new SensorId("7E8",pid)).Append(new("7E9",0x2E)).Append(new("7E8",17));
+        var plan=SensorSetting.Evap(all).ToList();
+        Assert.Equal(14,plan.Count);
+        Assert.All(plan.Where(s=>s.Sensor.Pid is 0x2E or 0x54),s=>Assert.Equal(Priority.High,s.Priority));
+        Assert.DoesNotContain(plan,s=>s.Sensor.Pid==17);
+        Assert.Single(SensorSetting.Evap([new("7E9",0x54)]));
+        Assert.Empty(SensorSetting.Evap([new("7E8",17)]));
+        Assert.Equal(0,MeasurementsForTest(0x2E,"00"));
+        Assert.Equal(-2,MeasurementsForTest(0x54,"FFFE"));
+
+        static double? MeasurementsForTest(int pid,string raw) =>
+            Adapter.Reinterpret(new("7E8","Snapshot","Raw",raw,ReadingState.Undecoded){Sensor=new("7E8",pid)})?.Number;
+    }
+
+    [Fact]
     public void Profile_round_trips_named_priorities_and_rejects_invalid_input()
     {
         string path = Path.GetTempFileName();

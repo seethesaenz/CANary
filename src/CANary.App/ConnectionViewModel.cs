@@ -15,6 +15,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
     private Vehicle? vehicle;
     private Recorder? recorder;
     private bool gap;
+    private long lastGood, outageMs;
+    public long OutageMilliseconds => outageMs + (gap ? Math.Max(0,Elapsed.ElapsedMilliseconds-lastGood) : 0);
     public string SaveStatus { get; private set; } = "";
     public string RecordLabel => recorder?.Active == true ? "Stop recording" : "Record";
     public bool CanRecord => recorder != null && CanAct;
@@ -26,6 +28,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException
             or System.Text.Json.JsonException or InvalidDataException)
         {
+            recorder?.Abandon();
             recorder = null;
             SaveStatus = "Saving stopped · " + ex.Message;
             PropertyChanged?.Invoke(this, new(null));
@@ -56,7 +59,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             else if (recorder.Active) recorder.Stop(now,gap);
             else recorder.Start(now);
             SaveStatus = (recorder.Active ? "● Recording" : "Saved") +
-                (marker ? $"   ·   Event at {now/1000d:F1} s" : "") + "   ·   " + history.Usage();
+                (marker ? $"   ·   Event at {now/1000d:F1} s" : "") + "   ·   " + history.Usage() +
+                (recorder.PowerRequestFailed ? "   ·   Windows could not keep the system awake" : "");
             PropertyChanged?.Invoke(this,new(null));
         });
     }
@@ -239,7 +243,8 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         Monitoring = true;
         Elapsed.Restart();
         gap = false;
-        if (vehicle != null) recorder = new Recorder(history,vehicle);
+        lastGood = outageMs = 0;
+        if (vehicle != null) recorder = new Recorder(history,vehicle,RecordingPower.Acquire);
         Show("Connecting for live data", "Checking adapter and vehicle identity…");
         IProgress<Action> updates = new Progress<Action>(action =>
         {
@@ -249,19 +254,38 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             if (recorder != null) Save(() => recorder.Add(entry));
         }
+        int resumes = 0;
+        void PowerChanged(object sender, Microsoft.Win32.PowerModeChangedEventArgs args)
+        {
+            if (args.Mode == Microsoft.Win32.PowerModes.Resume) Interlocked.Increment(ref resumes);
+        }
+        Microsoft.Win32.SystemEvents.PowerModeChanged += PowerChanged;
         try
         {
             await Task.Run(() => Adapter.Monitor(OpenAdapter, scan, choices, row =>
             {
                 long ms = Elapsed.ElapsedMilliseconds;
-                updates.Report(() => { Capture(new(ms,row)); receive(ms,row); });
+                updates.Report(() =>
+                {
+                    if (row.HasSample)
+                    {
+                        if (gap)
+                        {
+                            outageMs+=ms-lastGood;
+                            Capture(new(ms,Event:"gap_end"));
+                            gap=false;
+                        }
+                        lastGood=ms;
+                    }
+                    Capture(new(ms,row));
+                    receive(ms,row);
+                });
             }, recovering =>
             {
                 long ms = Elapsed.ElapsedMilliseconds;
                 updates.Report(() =>
                 {
-                    if (gap != recovering) Capture(new(ms,Event:recovering ? "gap_start" : "gap_end"));
-                    gap = recovering;
+                    if (recovering && !gap) { Capture(new(ms,Event:"gap_start")); gap=true; }
                     if (recovering) Show("Reconnecting", "Checking the same adapter and VIN for up to 30 seconds…");
                     else Show("Live monitoring", $"{choices.Count} readings selected · {SourceLabel} · Last 60 seconds in memory", "#57E5BC");
                 });
@@ -269,7 +293,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             {
                 var item = new Entry(Elapsed.ElapsedMilliseconds,Raw:raw);
                 updates.Report(() => Capture(item));
-            }));
+            }, () => Volatile.Read(ref resumes)));
         }
         catch (OperationCanceledException)
         {
@@ -282,6 +306,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         }
         finally
         {
+            Microsoft.Win32.SystemEvents.PowerModeChanged -= PowerChanged;
             Elapsed.Stop();
             if (recorder?.Active == true) Save(() =>
             {
