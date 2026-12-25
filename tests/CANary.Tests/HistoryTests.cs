@@ -55,6 +55,63 @@ public class HistoryTests : IDisposable
         Assert.Contains("identity uncertain",RecordingSummary.Build(new(new(new(Truck,"Recording",start),[])),db).Text);
     }
 
+    [Fact]
+    public void A_fault_tied_with_a_sample_survives_backup_event_ordering()
+    {
+        var session=new Session(new(Truck,"Recording",DateTimeOffset.Now,20000),
+            [new(2000,Rpm(700)),new(10000,Rpm(800)),new(10000,Event:"gap_start"),new(20000,Event:"gap_end"),new(20000,Rpm(900))]);
+        var path=Path.Combine(dir,"ties.canary");
+        SessionFile.Write(path,session);
+        foreach (var saved in new[]{session,SessionFile.Open(path)})
+            Assert.Equal((10000L,20000L),Assert.Single(new Review(saved).Gaps));
+    }
+
+    [Fact]
+    public void Summary_discards_stale_cross_gap_or_other_source_pressure_pairs()
+    {
+        Entry Pressure(long ms,int pid,double value,string source="7E8") =>
+            new(ms,new ScanRow(source,"Live","Pressure",""){Sensor=new(source,pid),Unit="kPa",Number=value});
+        var items=new List<Entry>{Pressure(0,11,95),Pressure(1500,51,100),Pressure(1600,11,99,"7E9"),
+            new(1650,Event:"gap_start"),new(1700,Event:"gap_end"),Pressure(1700,11,97)};
+        string Summary()=>RecordingSummary.Build(new(new(new(Truck,"Recording",DateTimeOffset.Now,3000),items)),new History(dir)).Text;
+        Assert.DoesNotContain("MAP minus BARO",Summary());
+        items.Add(Pressure(1800,51,100));
+        Assert.Contains("-3 kPa",Summary());
+        items.Add(new(2000,Event:"gap_start"));
+        Assert.Contains("1.8–3 s",Summary());
+    }
+
+    [Fact]
+    public void A_clip_after_a_long_outage_keeps_its_opening_gap()
+    {
+        var db=new History(dir);
+        var recorder=new Recorder(db,Truck);
+        recorder.Add(new(100,Rpm(800)));
+        recorder.Add(new(140000,Event:"gap_start"));
+        recorder.Mark(141000);
+        var session=db.Open(db.List().Single().Id);
+        Assert.Equal(60000,session.Info.Duration);
+        Assert.Equal((0L,60000L),Assert.Single(new Review(session).Gaps));
+    }
+
+    [Fact]
+    public void Failed_power_request_keeps_recording_and_failed_start_never_requests_power()
+    {
+        var db=new History(dir);
+        var recorder=new Recorder(db,Truck,()=>null);
+        recorder.Start(0);
+        Assert.True(recorder.PowerRequestFailed);
+        recorder.Add(new(10,Rpm(800)));
+        recorder.Stop(20);
+        Assert.Single(db.Open(db.List().Single().Id).Items);
+        var file=Path.Combine(dir,"occupied");
+        File.WriteAllText(file,"occupied");
+        int acquired=0;
+        var blocked=new Recorder(new History(file),Truck,()=>{ acquired++; return null; });
+        Assert.ThrowsAny<IOException>(()=>blocked.Start(0));
+        Assert.Equal(0,acquired);
+    }
+
     private sealed class Lease(Action release) : IDisposable { public void Dispose()=>release(); }
 
     [Fact]
@@ -80,7 +137,8 @@ public class HistoryTests : IDisposable
     public void Failed_database_append_preserves_committed_data_and_ends_recording()
     {
         var db = new History(dir);
-        var recorder = new Recorder(db,Truck);
+        int released=0;
+        var recorder = new Recorder(db,Truck,()=>new Lease(()=>released++));
         recorder.Start(0);
         recorder.Add(new(100,Rpm(800)));
         using (var connection = new Microsoft.Data.Sqlite.SqliteConnection(
@@ -93,6 +151,7 @@ public class HistoryTests : IDisposable
         }
         Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(()=>recorder.Add(new(200,Rpm(900))));
         Assert.False(recorder.Active);
+        Assert.Equal(1,released);
         var reopened = db.Open(db.List().Single().Id);
         Assert.True(reopened.Info.Incomplete);
         Assert.Equal(800, Assert.Single(reopened.Items).Row!.Number);
@@ -102,7 +161,8 @@ public class HistoryTests : IDisposable
     public void Profiles_stay_separate_and_renaming_survives_recording_completion()
     {
         var db = new History(dir);
-        var recorder = new Recorder(db,Truck);
+        int released=0;
+        var recorder = new Recorder(db,Truck,()=>new Lease(()=>released++));
         recorder.Start(0);
         db.Rename(Truck with {Name="New name"});
         recorder.Stop(100);

@@ -32,7 +32,7 @@ Select **Dropout**, click **Scan**, then open **Live data** and click **Start mo
 
 - **EVAP** selects advertised purge command and signed vapor pressure at high priority, plus available operating conditions and fuel trims. Both charts follow the same time window. Sample ages and rates are per source. Sparse purge activity cannot establish a leak.
 - **Overview** selects supported engine speed, load, coolant, vehicle speed and throttle readings. **Comprehensive** cycles through all advertised live readings including raw values. **Custom** lets you pick sensors by module, set priorities and save or load JSON profiles containing only module addresses, parameter IDs and priorities.
-- High, medium and low target 10, 5 and 1 Hz respectively. Actual rates reflect valid replies over the last five seconds. Slow or missing replies reduce polling frequency. Modules sharing a parameter share the fastest selected request rate.
+- High, medium and low target 10, 5 and 1 Hz respectively. Actual rates reflect valid replies over elapsed monitoring time outside confirmed outages. See the [polling and chart replay measurements](docs/polling-replay.md). Slow or missing replies reduce polling frequency. Modules sharing a parameter share the fastest selected request rate.
 - Graphs show up to 60 seconds of elapsed time. Drag to pan, scroll to zoom and enable **Follow time** to resume tracking. Change display units globally or per sensor. **Reset stats** starts a new range for min, max, mean and count without clearing the graphs.
 - On unexpected connection loss CANary tries to reconnect for up to 30 seconds. Automatic resume requires matching VIN data. Check the vehicle and scan again if identity cannot be verified. **Stop monitoring** cancels recovery.
 

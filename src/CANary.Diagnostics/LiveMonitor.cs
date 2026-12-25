@@ -10,11 +10,13 @@ public abstract partial class Adapter
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         var clock = System.Diagnostics.Stopwatch.StartNew();
         bool retrying = false;
+        long recoveryEnds = 0;
         LiveMonitor? live = null;
         while (!deadline.IsCancellationRequested)
         {
             try
             {
+                if (retrying && clock.ElapsedMilliseconds>=recoveryEnds) break;
                 int generation = resumeGeneration?.Invoke() ?? 0;
                 using var adapter = open();
                 // Quarantine identification replies until the vehicle matches the scan.
@@ -30,21 +32,24 @@ public abstract partial class Adapter
                     adapter.Verify(scan, choices, deadline.Token);
                     live.Reconnect(adapter, clock.ElapsedMilliseconds);
                 }
+                void CheckResume()
+                {
+                    if (retrying && clock.ElapsedMilliseconds>=recoveryEnds) deadline.Cancel();
+                    deadline.Token.ThrowIfCancellationRequested();
+                    if (resumeGeneration!=null && generation!=resumeGeneration())
+                        throw new IOException("Windows resumed. Rechecking vehicle identity.");
+                }
+                CheckResume();
                 adapter.Traffic -= probes.Add;
                 if (traffic != null)
                 {
                     foreach (var probe in probes) traffic(probe);
-                    adapter.Traffic += traffic;
+                    adapter.Traffic += exchange => { CheckResume(); traffic(exchange); };
                 }
                 deadline.Token.ThrowIfCancellationRequested();
                 long last = clock.ElapsedMilliseconds;
                 while (true)
                 {
-                    void CheckResume()
-                    {
-                        if (resumeGeneration!=null && generation!=resumeGeneration())
-                            throw new IOException("Windows resumed. Rechecking vehicle identity.");
-                    }
                     CheckResume();
                     int delay = live.Poll(clock.ElapsedMilliseconds, row =>
                     {
@@ -76,7 +81,8 @@ public abstract partial class Adapter
                     foreach (var id in choices.Keys)
                         receive(new(id.Module, "Live", "Gap", e.Message, ReadingState.NoData) { Sensor = id });
                     recovering(true);
-                    if (!scan.Vins.Any()) throw new InvalidOperationException("VIN unknown. Check vehicle and scan again.");
+                    if (scan.Vins.Select(v=>v.Value).Distinct().Count()!=1) throw new InvalidOperationException("VIN uncertain. Check vehicle and scan again.");
+                    recoveryEnds=clock.ElapsedMilliseconds+30000;
                     deadline.CancelAfter(TimeSpan.FromSeconds(30));
                     retrying = true;
                 }
@@ -109,7 +115,7 @@ public abstract partial class Adapter
         {
             var current = Read("0902", vins.Select(r => r.Module), _ => { }, token)
                 .Select(r => Measurements.VehicleInfo(r.Module, 2, r.Data)).ToArray();
-            if (vins.Any(v => !current.Any(c => c.Module == v.Module && c.Value == v.Value)))
+            if (!vins.Select(v=>(v.Module,v.Value)).ToHashSet().SetEquals(current.Where(c=>c.IsVin).Select(c=>(c.Module,c.Value))))
                 throw new InvalidOperationException("Vehicle identity changed or could not be verified. Scan again.");
         }
     }
@@ -152,15 +158,13 @@ public abstract partial class Adapter
         public int Poll(long elapsedMs, Action<ScanRow> receive, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
-            // Compare missed intervals, so low rates eventually outrank a busy high-rate sensor.
-            long earliest = requests.Min(r => r.Due);
-            if (earliest > elapsedMs) return (int)(earliest - elapsedMs);
-            var next = requests.MaxBy(r => (elapsedMs - r.Due) / (double)r.Interval)!;
-
-            var overdueHigh = requests.Where(r=>r.Interval==(int)Priority.High && r.Due<=elapsedMs);
-            var overdueLower = requests.Where(r=>r.Interval!=(int)Priority.High && r.Due<=elapsedMs);
-            if (highStreak < 3 && overdueHigh.MinBy(r=>r.Due) is {} high) next=high;
-            else if (overdueLower.MinBy(r=>r.Due) is {} lower) next=lower;
+            var earliest=requests.MinBy(r=>r.Due)!;
+            if (earliest.Due>elapsedMs) return (int)(earliest.Due-elapsedMs);
+            var due=requests.Where(r=>r.Due<=elapsedMs);
+            var high=due.Where(r=>r.Interval==(int)Priority.High).MinBy(r=>r.Due);
+            var lower=due.Where(r=>r.Interval!=(int)Priority.High).MinBy(r=>r.Due);
+            // Reserve every fourth slot for an overdue lower tier under continuous high-priority load.
+            var next=high!=null && (lower==null || highStreak<3) ? high : lower!;
             highStreak=next.Interval==(int)Priority.High ? Math.Min(3,highStreak+1) : 0;
             SchedulingDelayMilliseconds=elapsedMs-next.Due;
             long started = Environment.TickCount64;

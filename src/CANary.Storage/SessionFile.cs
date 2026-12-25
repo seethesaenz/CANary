@@ -7,7 +7,7 @@ namespace CANary.Storage;
 
 public static class SessionFile
 {
-    private record Manifest(int Version, string Decoder, DateTimeOffset Started, string Kind, long Duration, bool Incomplete, Dictionary<string,string> Checksums);
+    private record Manifest(int Version, string Decoder, DateTimeOffset Started, string Kind, long Duration, bool Incomplete, Dictionary<string,string> Checksums, string? ObservedVin=null);
     private record Diagnostics(ScanResult? Scan, string? Report);
     private const string Header="manifest.json", Profile="vehicle.json", Results="diagnostics.json",
         Readings="readings.ndjson", Raw="raw.ndjson", Events="events.json";
@@ -47,7 +47,7 @@ public static class SessionFile
             Lines(Raw,session.Items.Where(i=>i.Raw!=null));
             Save(Events,s=>JsonSerializer.Serialize(s,session.Items.Where(i=>i.Event!=null)));
             using var header = zip.CreateEntry(Header).Open();
-            JsonSerializer.Serialize(header,new Manifest(1,info.Decoder,info.Started,info.Kind,info.Duration,info.Incomplete,hashes));
+            JsonSerializer.Serialize(header,new Manifest(1,info.Decoder,info.Started,info.Kind,info.Duration,info.Incomplete,hashes,info.ObservedVin));
         }
         using var completed = ZipFile.OpenRead(temp);
         ValidateSize(completed,temp);
@@ -121,7 +121,7 @@ public static class SessionFile
                 entries.Add(item);
             }
         }
-        return new(new(vehicle,m.Kind,m.Started,m.Duration,m.Incomplete,Decoder:m.Decoder),
+        return new(new(vehicle,m.Kind,m.Started,m.Duration,m.Incomplete,Decoder:m.Decoder,ObservedVin:m.ObservedVin),
             entries.OrderBy(i=>i.Ms).ToList(),data.Scan,data.Report);
     }
 }

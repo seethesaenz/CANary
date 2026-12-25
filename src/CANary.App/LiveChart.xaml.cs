@@ -18,7 +18,7 @@ public partial class LiveChart : UserControl
         InitializeComponent();
         History = new(priority);
         unit = sensor.Unit;
-        Title.Text = $"{sensor.Name}    ·    {sensor.Module} / {sensor.Sensor!.Pid:X2}    ·    {priority}";
+        Title.Text = $"{sensor.Name}    ·    {sensor.Module} / {sensor.Sensor!.Pid:X2}    ·    {priority} ({1000/(int)priority} Hz target)";
         System.Windows.Automation.AutomationProperties.SetName(Override, sensor.Name + " units");
         Override.SelectionChanged += (_, _) => refresh();
         Graph.PreviewMouseDown += (_, _) => pause();
@@ -32,8 +32,14 @@ public partial class LiveChart : UserControl
         plot.Grid.MajorLineColor = Color.FromHex("#273740");
     }
 
-    public void Display(long now, long outageMs, bool us, bool follow)
+    public void Display(long now, long outageMs, bool us, bool follow, bool visibleOnly=true)
     {
+        // Samples continue accumulating while a chart is scrolled outside the window.
+        if (visibleOnly && Window.GetWindow(this) is {} window && ActualHeight>0)
+        {
+            var bounds=TransformToAncestor(window).TransformBounds(new Rect(RenderSize));
+            if (bounds.Bottom<0 || bounds.Top>window.ActualHeight) return;
+        }
         var row = History.Latest;
         if (row?.Number != null) unit = row.Unit;
         var display = DisplayUnit.For(unit, Override.SelectedItem == DefaultUnits ? us : Override.SelectedItem == UsUnits);

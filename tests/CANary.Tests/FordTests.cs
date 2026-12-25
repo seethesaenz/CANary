@@ -43,7 +43,19 @@ public class FordTests
         Assert.Equal(eligible, device.Writes.Contains("22F188\r"));
     }
 
-    private sealed class IdentityReplay(string protocol, string reply, bool late=false) : Adapter
+    [Fact]
+    public void Contradictory_protocol_evidence_blocks_entry_and_stops_at_failed_restore()
+    {
+        using var mismatch=new IdentityReplay("A6 [AT]","NO DATA",atProtocol:"A7");
+        mismatch.Scan(default,true);
+        Assert.DoesNotContain("22F188\r",mismatch.Writes);
+        using var changed=new IdentityReplay("A6 [AT]","NO DATA",failRestore:true);
+        var partial=changed.Scan(default,true);
+        Assert.Contains("restored",partial.Interruption);
+        Assert.Equal("ATDPN\r",changed.Writes.Last());
+    }
+
+    private sealed class IdentityReplay(string protocol, string reply, bool late=false, string atProtocol="A6", bool failRestore=false) : Adapter
     {
         public readonly List<string> Writes = [];
         protected override string Transfer(string frame,int timeoutMs,CancellationToken token)
@@ -65,7 +77,8 @@ public class FordTests
                 "0902\r" => "7E8 10 14 49 02 01 31 46 54\r7E8 21 45 57 31 45 50 31 46\r7E8 22 46 41 30 30 30 30 30",
                 "0600\r" => "7E8 06 46 00 00 00 00 00",
                 "STPR\r" => protocol,
-                "ATDPN\r" => "A6",
+                "ATDPN\r" when failRestore && Writes.Count(w=>w=="ATDPN\r")>1 => "A7",
+                "ATDPN\r" => atProtocol,
                 "22F188\r" when reply=="timeout" => throw new TimeoutException(),
                 "22F188\r" => reply,
                 _ => "OK"

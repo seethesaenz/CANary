@@ -40,15 +40,30 @@ public partial class HistoryWindow : Window
         Closed += (_,_) => Pause();
         Loaded += (_,_) =>
         {
-            if (Owner?.DataContext is ConnectionViewModel model) model.ScanChanged+=ScanSaved;
+            if (Owner?.DataContext is ConnectionViewModel model)
+            {
+                model.ScanChanged+=ScanSaved;
+                model.RecordingFinished+=RecordingFinished;
+            }
         };
         Closed += (_,_) =>
         {
-            if (Owner?.DataContext is ConnectionViewModel model) model.ScanChanged-=ScanSaved;
+            if (Owner?.DataContext is ConnectionViewModel model)
+            {
+                model.ScanChanged-=ScanSaved;
+                model.RecordingFinished-=RecordingFinished;
+            }
         };
         Reload();
         if (file != null) OpenFile(file);
     }
+
+    private void RecordingFinished(long id) => Dispatcher.BeginInvoke(() => Try(() =>
+    {
+        var selected=review?.Session.Info.Id;
+        Reload();
+        if (selected==id || selected==null) Library.SelectedItem=Library.Items.Cast<SessionInfo>().FirstOrDefault(s=>s.Id==id);
+    }));
 
     private void ScanSaved(ScanResult? scan)
     {
@@ -57,8 +72,7 @@ public partial class HistoryWindow : Window
 
     private void PrepareScan(object sender,RoutedEventArgs e)
     {
-        Owner?.Activate();
-        MessageBox.Show(Owner ?? this,"Park the vehicle, select its adapter and click Scan.","Follow-up scan");
+        if (Owner is MainWindow main) main.PrepareFollowUp();
     }
 
     private int reportVersion;

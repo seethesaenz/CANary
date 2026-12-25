@@ -20,7 +20,7 @@ public static class Share
             if (i.Row is { Sensor: {} id } row)
                 yield return new(i.Ms,Module(id.Module),$"01{id.Pid:X2}",row.HasSample ? row.Number : null,Unit(row.Unit),Status(row));
             else if (i.Event is "marker" or "gap_start" or "gap_end")
-                yield return new(i.Ms,"","",null,"",i.Event);
+                yield return new(i.Ms,"","",null,"",session.Info.Decoder=="0.4" && i.Event.StartsWith("gap_") ? i.Event+"_inferred" : i.Event);
         }
     }
 

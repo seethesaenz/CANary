@@ -23,7 +23,7 @@ public abstract partial class Adapter
     {
         if (!ConfirmFordProtocol(token))
         {
-            add(new("EX",FordModule.Section,"Ford discovery","11-bit 500 kbit/s CAN not confirmed. No enhanced requests sent.",ReadingState.Invalid));
+            add(new("EX",FordModule.Section,"Ford discovery","Protocol check failed. Expected STPR 33, or A6 [AT] with ATDPN A6. Discovery skipped.",ReadingState.Invalid));
             return;
         }
 

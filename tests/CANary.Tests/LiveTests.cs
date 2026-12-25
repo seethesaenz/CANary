@@ -23,6 +23,26 @@ public class LiveTests
     }
 
     [Fact]
+    public void Resume_discards_the_unverified_inflight_exchange()
+    {
+        using var sim=new SimulatedAdapter(Scenario.Healthy);
+        var scan=sim.Scan(default);
+        var plan=new Dictionary<SensorId,Priority>{{new("7E8",12),Priority.High}};
+        using var cancel=new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        int resumes=0;
+        Adapter Open()
+        {
+            var adapter=new SimulatedAdapter(Scenario.Healthy);
+            adapter.Traffic+=e=>{ if(e.Command=="010C") resumes++; };
+            return adapter;
+        }
+        var captured=new List<Exchange>();
+        Assert.Throws<OperationCanceledException>(()=>Adapter.Monitor(Open,scan,plan,_=>{},r=>{if(r)cancel.Cancel();},
+            cancel.Token,captured.Add,()=>resumes));
+        Assert.DoesNotContain(captured,e=>e.Command=="010C");
+    }
+
+    [Fact]
     public void Profile_round_trips_named_priorities_and_rejects_invalid_input()
     {
         string path = Path.GetTempFileName();

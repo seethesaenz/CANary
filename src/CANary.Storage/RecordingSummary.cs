@@ -11,9 +11,9 @@ public sealed record RecordingSummary(string Text, bool MissingFollowUp)
         var info=session.Info;
         var covered=review.CoveredMilliseconds;
         var text=new StringBuilder();
-        text.AppendLine($"{(info.Incomplete ? "Incomplete" : "Finalized")} · {info.Duration/1000d:0.###} s elapsed · {covered/1000d:0.###} s outside confirmed gaps");
+        text.AppendLine($"{(info.Incomplete ? "Incomplete" : "Finalized")} · {info.Duration/1000d:0.###} s elapsed · {covered/1000d:0.###} s outside recorded gaps");
         foreach (var (start,end) in review.Gaps)
-            text.AppendLine($"Interruption {start/1000d:0.###}–{end/1000d:0.###} s ({(end-start)/1000d:0.###} s)");
+            text.AppendLine($"{(info.Decoder=="0.4" ? "Inferred interruption" : "Interruption")} {start/1000d:0.###}–{end/1000d:0.###} s ({(end-start)/1000d:0.###} s)");
         var timeline=review.Timeline;
         var samples=timeline.Where(i=>i.Row is { HasSample:true, Sensor:not null }).ToLookup(i=>i.Row!.Sensor!);
         foreach (var (id,sensor) in review.Sensors)
@@ -42,21 +42,34 @@ public sealed record RecordingSummary(string Text, bool MissingFollowUp)
             estimates[key.Module]=$"{key.Module} MAP minus BARO estimate {diff:0.##} kPa at {item.Ms/1000d:0.###} s · inputs {item.Ms-other.Ms} ms apart";
         }
         foreach(var estimate in estimates.Values) text.AppendLine(estimate);
-        var known=info.Vehicle.Key.StartsWith("vin:",StringComparison.Ordinal) || info.Vehicle.Key=="simulator";
+        bool simulator=info.Vehicle.Key=="simulator";
+        var scans=history.List().Where(s=>s.Vehicle.Key==info.Vehicle.Key && s.Kind=="Scan").ToList();
+        var earlier=scans.Where(s=>s.Started.AddMilliseconds(s.Duration)<=info.Started)
+            .OrderByDescending(s=>s.Started.AddMilliseconds(s.Duration));
+        var earlierCandidate=earlier.Select(s=>history.Open(s.Id)).FirstOrDefault();
+        string? UniqueVin(ScanResult? scan) =>
+            scan?.Vins.Select(v=>v.Value).Distinct().ToArray() is [var vin] ? vin : null;
+        string? observed=info.ObservedVin;
+        if (observed==null && info.Decoder=="0.4") observed=UniqueVin(earlierCandidate?.Scan);
+        if (info.Decoder=="0.4" && observed!=null) text.AppendLine("Recording identity inferred from the preceding scan and saved profile.");
+        bool known=observed!=null && (simulator || info.Vehicle.Key=="vin:"+observed);
+        bool Matches(Session candidate) => known && UniqueVin(candidate.Scan)==observed;
+        var before=known && earlierCandidate!=null && Matches(earlierCandidate) ? earlierCandidate :
+            known ? earlier.Skip(1).Select(s=>history.Open(s.Id)).FirstOrDefault(Matches) : null;
         if (!known) text.AppendLine("Vehicle identity uncertain. Scan comparison unavailable.");
-        var scans=known ? history.List().Where(s=>s.Vehicle.Key==info.Vehicle.Key && s.Kind=="Scan").ToList() : [];
-        var before=scans.Where(s=>s.Started.AddMilliseconds(s.Duration)<=info.Started).MaxBy(s=>s.Started.AddMilliseconds(s.Duration));
-        var after=scans.Where(s=>s.Started>=info.Started.AddMilliseconds(info.Duration)).MinBy(s=>s.Started);
-        ScanResult? Describe(SessionInfo? match,string location)
+        var after=known ? scans.Where(s=>s.Started>=info.Started.AddMilliseconds(info.Duration))
+            .OrderBy(s=>s.Started).Select(s=>history.Open(s.Id)).FirstOrDefault(Matches) : null;
+        ScanResult? Describe(Session? match,string location)
         {
-            if (match==null) { text.AppendLine($"No eligible {location} scan."); return null; }
-            var scan=history.Open(match.Id).Scan;
-            text.AppendLine($"{location} scan {match.Started:O} · {(match.Incomplete || scan?.Partial!=false ? "partial" : "complete")} coverage");
-            foreach(var row in scan?.Rows.Where(r=>r.Section=="Snapshot" && r.Sensor?.Pid==1 && r.HasSample) ?? [])
+            if (match?.Scan is not {} scan) { text.AppendLine($"No eligible {location} scan."); return null; }
+            text.AppendLine($"{location} scan {match.Info.Started:O} · {(match.Info.Incomplete || scan.Partial ? "partial" : "complete")} coverage");
+            foreach (var code in scan.Rows.Where(r=>r.FaultCode!=null))
+                text.AppendLine($"{code.Module} {code.Name} · {code.FaultCode}");
+            foreach(var row in scan.Rows.Where(r=>r.Section=="Snapshot" && r.Sensor?.Pid==1 && r.HasSample))
                 text.AppendLine($"{row.Module} readiness · {row.Value}");
             return scan;
         }
-        var previous=Describe(before,"earlier");
+        var previous=Describe(known ? before : null,"earlier");
         var next=Describe(after,"follow-up");
         if (previous!=null && next!=null) text.AppendLine(Review.Compare(previous,next));
         return new(text.ToString(),after==null);

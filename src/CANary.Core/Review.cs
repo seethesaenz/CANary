@@ -70,7 +70,7 @@ public sealed class Review
         {
             var checks = current.Rows.Where(r=>r.Module==code.Module && r.Name==code.Name && r.Section=="Fault codes").ToList();
             var status = after.Contains(code) ? before.Contains(code) ? "Recurring" : "Newly observed"
-                : !current.StandardPartial && current.Interruption==null && checks.Count>0 && checks.All(r=>r.State==ReadingState.Valid) ? "No longer detected" : "Unknown · incomplete coverage";
+                : !current.Partial && current.Interruption==null && checks.Count>0 && checks.All(r=>r.State==ReadingState.Valid) ? "No longer detected" : "Unknown · incomplete coverage";
             lines.Add($"{code.Module}   {code.Name}   {code.FaultCode}   {status}");
         }
         foreach(var module in current.RespondingModules().Except(previous.RespondingModules())) lines.Add("New module   "+module);

@@ -62,6 +62,15 @@ public partial class MainWindow : Window
         return new("manual:"+Guid.NewGuid(),choice);
     }
 
+    internal void PrepareFollowUp()
+    {
+        Activate();
+        if (!model.Idle) return;
+        Usb.IsChecked=true;
+        RefreshPorts(this,new RoutedEventArgs());
+        MessageBox.Show(this,"With the vehicle parked, select its EX port and click Scan.","Follow-up scan");
+    }
+
     private void HistoryClick(object sender, RoutedEventArgs e) => new HistoryWindow { Owner=this }.Show();
 
     private void RecordClick(object sender, RoutedEventArgs e) => model.Record(sender==Marker);

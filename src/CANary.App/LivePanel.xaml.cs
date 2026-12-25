@@ -96,13 +96,19 @@ public partial class LivePanel : UserControl
         Charts.Children.Clear();
         charts.Clear();
         Follow.IsChecked = true;
-        foreach (var option in options.OrderBy(o=>Mode.SelectedItem==EvapMode && o.Row.Sensor!.Pid is 0x2E or 0x54 ? 0 : 1))
+        var rows = options.ToDictionary(o=>o.Row.Sensor!, o=>o.Row);
+        foreach (var (id,priority) in plan)
         {
-            var id = option.Row.Sensor!;
-            if (!plan.TryGetValue(id, out var priority)) continue;
-            var chart = new LiveChart(option.Row, priority, () => Follow.IsChecked = false, Refresh);
+            var chart = new LiveChart(rows[id], priority, () => Follow.IsChecked = false, Refresh);
             charts.Add(id, chart);
             Charts.Children.Add(chart);
+        }
+        if (Mode.SelectedItem==EvapMode)
+        {
+            var primary=charts.Where(c=>c.Key.Pid is 0x2E or 0x54).Select(c=>c.Value.Graph).ToArray();
+            foreach (var graph in primary)
+                foreach (var other in primary.Where(other=>other!=graph))
+                    graph.Plot.Axes.Link(other.Plot,true,false);
         }
         timer.Start();
         await model.MonitorAsync(plan, (ms, row) => charts[row.Sensor!].History.Append(ms, row));
@@ -115,7 +121,7 @@ public partial class LivePanel : UserControl
     {
         if (!IsVisible || DataContext is not ConnectionViewModel model) return;
         foreach (var chart in charts.Values)
-            chart.Display(model.Elapsed.ElapsedMilliseconds, model.OutageMilliseconds, Units.SelectedItem == UsUnits, Follow.IsChecked == true);
+            chart.Display(model.Elapsed.ElapsedMilliseconds, model.OutageMilliseconds, Units.SelectedItem == UsUnits, Follow.IsChecked == true, model.Monitoring);
     }
 
     private void Reset(object sender, RoutedEventArgs e)

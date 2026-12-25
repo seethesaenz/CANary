@@ -49,6 +49,14 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         SaveStatus = $"Saved · {vehicle.Name}    {db.Usage()}";
     }
 
+    public event Action<long>? RecordingFinished;
+    private void StopRecording(long now,bool interrupted)
+    {
+        if (recorder?.SessionId is not long id) return;
+        recorder.Stop(now,interrupted);
+        RecordingFinished?.Invoke(id);
+    }
+
     public void Record(bool marker)
     {
         if (!CanRecord || recorder == null) return;
@@ -56,7 +64,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         {
             long now = Elapsed.ElapsedMilliseconds;
             if (marker) recorder.Mark(now);
-            else if (recorder.Active) recorder.Stop(now,gap);
+            else if (recorder.Active) StopRecording(now,gap);
             else recorder.Start(now);
             SaveStatus = (recorder.Active ? "● Recording" : "Saved") +
                 (marker ? $"   ·   Event at {now/1000d:F1} s" : "") + "   ·   " + history.Usage() +
@@ -244,11 +252,12 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
         Elapsed.Restart();
         gap = false;
         lastGood = outageMs = 0;
-        if (vehicle != null) recorder = new Recorder(history,vehicle,RecordingPower.Acquire);
+        var vins=scan.Vins.Select(v=>v.Value).Distinct().ToArray();
+        if (vehicle != null) recorder = new Recorder(history,vehicle,RecordingPower.Acquire,vins.Length==1 ? vins[0] : null);
         Show("Connecting for live data", "Checking adapter and vehicle identity…");
         IProgress<Action> updates = new Progress<Action>(action =>
         {
-            if (pending == cancel && !cancel.IsCancellationRequested) action();
+            if (pending == cancel) action();
         });
         void Capture(Entry entry)
         {
@@ -311,7 +320,7 @@ public sealed class ConnectionViewModel : INotifyPropertyChanged
             if (recorder?.Active == true) Save(() =>
             {
                 bool interrupted = gap || !cancel.IsCancellationRequested;
-                recorder.Stop(Elapsed.ElapsedMilliseconds,interrupted);
+                StopRecording(Elapsed.ElapsedMilliseconds,interrupted);
                 SaveStatus = interrupted ? "Saved · incomplete recording" : "Recording saved";
             });
             recorder = null;

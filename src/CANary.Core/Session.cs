@@ -7,7 +7,7 @@ public record Vehicle(string Key, string Name)
 public record Exchange(DateTimeOffset Sent, DateTimeOffset Received, string Command, string Response, bool Failed);
 public record Entry(long Ms, ScanRow? Row = null, string? Event = null, string? Note = null, Exchange? Raw = null);
 public record SessionInfo(Vehicle Vehicle, string Kind, DateTimeOffset Started, long Duration = 0,
-    bool Incomplete = false, long Id = 0, string Decoder = "0.4")
+    bool Incomplete = false, long Id = 0, string Decoder = "0.4", string? ObservedVin = null)
 {
     public override string ToString() => $"{Started.LocalDateTime:g}   {Kind}   ·   {Vehicle.Name}" +
         (Incomplete ? "   ·   Incomplete" : "");
@@ -21,7 +21,7 @@ public record Session(SessionInfo Info, List<Entry> Items, ScanResult? Scan = nu
     private IEnumerable<Entry> RecordingTimeline()
     {
         if (!Items.Any(i=>i.Event=="gap_start")) return Items.OrderBy(i=>i.Ms);
-        var ordered = Items.OrderBy(i=>i.Ms).ToList();
+        var ordered = Items.OrderBy(i=>i.Ms).ThenBy(i=>i.Event=="gap_end" ? -1 : i.Event=="gap_start" ? 1 : 0).ToList();
         var events = new List<Entry>();
         long lastValid = 0;
         Entry? start = null, recovery = null;
